@@ -76,7 +76,11 @@
 
     function render() {
       const { config, sessions, keys } = state;
-      const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])].sort();
+      // newest activity first; repos with only a nickname and no session go last, A to Z
+      const lastActive = {};
+      for (const s of sessions) lastActive[repoName(s.project)] = Math.max(lastActive[repoName(s.project)] ?? 0, s.updatedAt ?? 0);
+      const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])]
+        .sort((a, b) => (lastActive[b] ?? 0) - (lastActive[a] ?? 0) || a.localeCompare(b));
       fill('nicknames', repos.map(r => el('div', { className: 'row' }, el('span', {}, r),
         textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })))),
       'No repos yet. They appear when a session starts.');
@@ -95,7 +99,7 @@
       fill('devices', devices.map(d => checkRow(d, 'show its sessions', !config.hiddenDevices.includes(d),
         on => save({ hiddenDevices: toggled(config.hiddenDevices, d, !on) }))), 'No devices yet.');
 
-      const ids = [...new Set([...sessions.map(s => s.id), ...config.hidden])];
+      const ids = [...new Set([...[...sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map(s => s.id), ...config.hidden])];
       fill('sessions', ids.map(id => {
         const s = sessions.find(x => x.id === id);
         return el('div', { className: 'row' },
