@@ -135,3 +135,10 @@ test('a wake overrides a long backoff: a poller waiting minutes still runs on th
     assert.deepEqual(Object.keys(files(d)), ['cse_a']);
   } finally { server.close(); }
 });
+
+test('a wider window keeps older sessions too', async () => {
+  const d = setup();
+  const codexBin = fakeCodex(d.root, [codexTask('task_old', 'ready', 30 * 24 * 3600e3)]);
+  await pollOnce('codex-cloud', { dir: d.deck, now: NOW, codexBin, window: 60 * 24 * 3600e3 });
+  assert.deepEqual(Object.keys(files(d)), ['task_old']);
+});

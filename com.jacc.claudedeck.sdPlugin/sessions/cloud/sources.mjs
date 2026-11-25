@@ -81,11 +81,12 @@ const PAGES = { 'codex-cloud': codexPage, 'claude-cloud': claudePage };
 
 // Both lists are newest first, so stop paging once a page reaches past the 24 hours the deck keeps.
 async function recent(page, o, now) {
+  const window = o.window ?? QUIET_LIMIT;
   const kept = [];
   let cursor = null;
   for (let i = 0; i < MAX_PAGES; i++) {
     const { records, next } = await page(cursor, o, now);
-    const fresh = records.filter(r => now - r.updatedAt <= QUIET_LIMIT && !validate(r).length);
+    const fresh = records.filter(r => now - r.updatedAt <= window && !validate(r).length);
     kept.push(...fresh);
     if (!next || fresh.length < records.length) break;
     cursor = next;
@@ -134,10 +135,12 @@ export function startSources(o = {}) {
 }
 
 // One-time setup and checks: `node sources.mjs claude` (asks for keychain access) or `node sources.mjs codex`.
+// `--days N` keeps sessions from the last N days instead of the last 24 hours, to look at older sessions.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const name = { claude: 'claude-cloud', codex: 'codex-cloud' }[process.argv[2]];
   if (!name) { console.error('usage: node sources.mjs claude|codex'); process.exit(2); }
-  const ok = await pollOnce(name, { interactive: true });
+  const days = Number(process.argv[process.argv.indexOf('--days') + 1]);
+  const ok = await pollOnce(name, { interactive: true, ...(days > 0 && { window: days * 24 * 3600e3 }) });
   const { state, reason } = readSourceStatus()[name];
   console.log(`${name}: ${state}${reason ? ` (${reason})` : ''}`);
   process.exit(ok ? 0 : 1);
