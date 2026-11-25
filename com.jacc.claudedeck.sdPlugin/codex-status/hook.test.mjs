@@ -21,13 +21,14 @@ test('a Codex turn reports working, then blocked on an approval request, then do
   for (const e of [
     { hook_event_name: 'UserPromptSubmit', prompt: 'fix the build' },
     { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf x', description: 'delete' } },
+    { hook_event_name: 'SomethingNew' },
     { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'done' },
   ]) {
     assert.equal(send(HOOKS.codex, home, JSON.stringify({ ...base, ...e })).status, 0);
     const [r] = readSessions(sessionsOf(home));
     seen.push([r.state, r.tool, r.where]);
   }
-  assert.deepEqual(seen, [['working', 'codex', 'local'], ['blocked', 'codex', 'local'], ['done', 'codex', 'local']]);
+  assert.deepEqual(seen, [['working', 'codex', 'local'], ['blocked', 'codex', 'local'], ['blocked', 'codex', 'local'], ['done', 'codex', 'local']]);
 });
 
 test('a Codex session with no host app in its environment jumps to the Codex app', () => {
