@@ -41,3 +41,19 @@ test('install.sh registers both tools\' hooks once, backs up what it changed, an
   assert.equal(JSON.parse(read('.claude/settings.json.before-claude-deck')).hooks.Stop.length, 1);
   assert.ok(!fs.existsSync(path.join(home, '.codex/hooks.json.before-claude-deck')), 'a new file has nothing to back up');
 });
+
+// A bad existing file must stop the whole install before anything is written: no half-installed tools.
+test('add-hooks.mjs refuses a malformed hooks file, exits non-zero, and changes neither file', () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'bad-'));
+  fs.mkdirSync(path.join(h, '.claude')); fs.mkdirSync(path.join(h, '.codex'));
+  const good = JSON.stringify({ theme: 'dark' }), bad = '{"hooks": {';
+  fs.writeFileSync(path.join(h, '.claude/settings.json'), good);
+  fs.writeFileSync(path.join(h, '.codex/hooks.json'), bad);
+  const r = spawnSync('node', [path.join(path.dirname(INSTALL), 'add-hooks.mjs'), '/a/claude-status/hook.mjs', '/a/codex-status/hook.mjs'],
+    { env: { ...process.env, HOME: h }, encoding: 'utf8' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /hooks\.json/);
+  assert.equal(fs.readFileSync(path.join(h, '.claude/settings.json'), 'utf8'), good);
+  assert.equal(fs.readFileSync(path.join(h, '.codex/hooks.json'), 'utf8'), bad);
+  assert.deepEqual(fs.readdirSync(path.join(h, '.claude')), ['settings.json']);
+});
