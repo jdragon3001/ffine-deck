@@ -1,0 +1,40 @@
+// Pure: provider cloud statuses -> board states, and provider items -> session records.
+// Statuses were taken from real responses (fixtures/): Claude's `status`, `status_bucket`,
+// `worker_status` and `post_turn_summary.status_category`; Codex's `status`.
+
+const CLOUD_DEVICE = 'cloud'; // neither provider names the device that started a session: see sources.mjs
+
+export function claudeState(s) {
+  const asked = s.external_metadata?.post_turn_summary?.status_category;
+  if (s.status === 'archived') return 'done';
+  if (s.status === 'failed' || s.status_bucket === 'failed') return 'blocked';
+  if (s.worker_status === 'requires_action' || asked === 'need_input') return 'blocked';
+  if (s.worker_status === 'running') return 'working';
+  if (s.status_bucket === 'completed' || s.status_bucket === 'review_ready') return 'done';
+  if (s.worker_status === undefined || s.worker_status === 'WORKER_STATUS_UNSPECIFIED') return 'working';
+  return 'idle';
+}
+
+// Seen: ready. pending, applied and error are the CLI's other documented task states.
+const CODEX = { pending: 'working', ready: 'done', applied: 'done', error: 'blocked' };
+export const codexState = status => CODEX[status] ?? 'idle';
+
+// A bridge session is a local session mirrored to claude.ai (remote control), so the local hook already owns it.
+export function claudeRecord(s) {
+  if (s.environment_kind === 'bridge') return null;
+  const repo = s.config?.outcomes?.find(o => o.type === 'git_repository')?.git_info?.repo;
+  return {
+    id: s.id, tool: 'claude', where: 'cloud', device: CLOUD_DEVICE, project: repo || 'Claude cloud',
+    title: s.title ?? '', state: claudeState(s),
+    startedAt: Date.parse(s.created_at), updatedAt: Date.parse(s.last_event_at),
+    jump: { url: `https://claude.ai/code/${s.id}` },
+  };
+}
+
+export function codexRecord(t) {
+  const at = Date.parse(t.updated_at);
+  return {
+    id: t.id, tool: 'codex', where: 'cloud', device: CLOUD_DEVICE, project: t.environment_label || 'Codex cloud',
+    title: t.title ?? '', state: codexState(t.status), startedAt: at, updatedAt: at, jump: { url: t.url },
+  };
+}

@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { readSessions } from '../store.mjs';
+// Each test here spawns a stand-in codex process or opens a local socket, so it runs over the 5 ms integration line.
 import { startState, step, pollOnce } from './sources.mjs';
 
 const fixture = name => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -119,5 +120,18 @@ test('after a 30 minute sleep both pollers run at once, and sessions that finish
     claudeBucket = 'completed'; codexStatus = 'ready'; writeCodex();
     await step(st, NOW + 1e3 + 30 * 60e3 + 4e3, { ...o, now: NOW + 1e3 + 30 * 60e3 + 4e3 });
     assert.deepEqual([files(d).cse_a.state, files(d).task_a.state], ['done', 'done']);
+  } finally { server.close(); }
+});
+
+test('a wake overrides a long backoff: a poller waiting minutes still runs on the first tick after sleep', async () => {
+  const d = setup();
+  const { server, base } = await fakeClaude(() => [claudeItem('cse_a', 'completed', 0)]);
+  try {
+    const st = startState(NOW);
+    st.p['claude-cloud'] = { fails: 5, nextAt: NOW + 10 * 60e3 };
+    await step(st, NOW + 5e3, { dir: d.deck, codexBin: fakeCodex(d.root, []), claudeBase: base, token: TOKEN });
+    assert.deepEqual(Object.keys(files(d)), [], 'an ordinary tick still waits out the backoff');
+    await step(st, NOW + 5e3 + 90e3, { dir: d.deck, codexBin: fakeCodex(d.root, []), claudeBase: base, token: TOKEN });
+    assert.deepEqual(Object.keys(files(d)), ['cse_a']);
   } finally { server.close(); }
 });
