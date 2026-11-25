@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { DECK_DIR, readSourceStatus, writeSession, writeSourceStatus } from '../store.mjs';
+import { DECK_DIR, readSessions, readSourceStatus, writeSession, writeSourceStatus } from '../store.mjs';
 import { validate } from '../record.mjs';
 import { QUIET_LIMIT } from '../board.mjs';
 import { claudeRecord, codexRecord } from './map.mjs';
@@ -83,15 +83,16 @@ const PAGES = { 'codex-cloud': codexPage, 'claude-cloud': claudePage };
 async function recent(page, o, now) {
   const window = o.window ?? QUIET_LIMIT;
   const kept = [];
-  let cursor = null;
+  let seen = 0, cursor = null;
   for (let i = 0; i < MAX_PAGES; i++) {
     const { records, next } = await page(cursor, o, now);
     const fresh = records.filter(r => now - r.updatedAt <= window && !validate(r).length);
     kept.push(...fresh);
+    seen += records.length;
     if (!next || fresh.length < records.length) break;
     cursor = next;
   }
-  return kept;
+  return { kept, seen };
 }
 
 // One poll of one source. Never throws: a failure marks that source disconnected and leaves the rest alone.
@@ -99,8 +100,9 @@ export async function pollOnce(name, o = {}) {
   const dir = o.dir ?? DECK_DIR;
   const now = o.now ?? Date.now();
   try {
-    for (const r of await recent(PAGES[name], { ...o, dir }, now)) writeSession(r, path.join(dir, 'sessions'));
-    writeSourceStatus(name, { state: 'connected', reason: undefined, at: now }, dir);
+    const { kept, seen } = await recent(PAGES[name], { ...o, dir }, now);
+    for (const r of kept) writeSession(r, path.join(dir, 'sessions'));
+    writeSourceStatus(name, { state: 'connected', reason: undefined, at: now, seen, kept: kept.length }, dir);
     return true;
   } catch (e) {
     try { writeSourceStatus(name, { state: 'disconnected', reason: e.reason ?? 'error', at: now }, dir); } catch {}
@@ -141,7 +143,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!name) { console.error('usage: node sources.mjs claude|codex'); process.exit(2); }
   const days = Number(process.argv[process.argv.indexOf('--days') + 1]);
   const ok = await pollOnce(name, { interactive: true, ...(days > 0 && { window: days * 24 * 3600e3 }) });
-  const { state, reason } = readSourceStatus()[name];
+  const { state, reason, seen, kept } = readSourceStatus()[name];
   console.log(`${name}: ${state}${reason ? ` (${reason})` : ''}`);
+  if (ok) {
+    // The check against the store: every session kept in the window has its file, or it is printed as MISSING.
+    const tool = name.split('-')[0], now = Date.now(), window = days > 0 ? days * 24 * 3600e3 : QUIET_LIMIT;
+    const stored = readSessions().filter(r => r.tool === tool && r.where === 'cloud' && now - r.updatedAt <= window);
+    for (const r of stored) console.log(`  ${r.id} ${r.state} ${r.project} ${r.jump.url}`);
+    console.log(`  read ${seen} cloud sessions (newest first, stopping past the window); in the last ${days > 0 ? days + ' days' : '24 hours'}: ${kept}; with a session file: ${stored.length}${stored.length === kept ? '' : '; MISSING ' + (kept - stored.length)}`);
+  }
   process.exit(ok ? 0 : 1);
 }

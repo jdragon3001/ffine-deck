@@ -142,3 +142,11 @@ test('a wider window keeps older sessions too', async () => {
   await pollOnce('codex-cloud', { dir: d.deck, now: NOW, codexBin, window: 60 * 24 * 3600e3 });
   assert.deepEqual(Object.keys(files(d)), ['task_old']);
 });
+
+test('the status file records how many sessions were listed and how many were kept', async () => {
+  const d = setup();
+  const codexBin = fakeCodex(d.root, [codexTask('task_a', 'ready', 60e3), codexTask('task_old', 'ready', 30 * 24 * 3600e3)]);
+  await pollOnce('codex-cloud', { dir: d.deck, now: NOW, codexBin });
+  const e = JSON.parse(fs.readFileSync(path.join(d.deck, 'sources.json'), 'utf8'))['codex-cloud'];
+  assert.deepEqual([e.seen, e.kept], [2, 1]);
+});
