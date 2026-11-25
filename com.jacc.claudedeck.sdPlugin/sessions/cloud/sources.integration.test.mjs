@@ -1,0 +1,123 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { readSessions } from '../store.mjs';
+import { startState, step, pollOnce } from './sources.mjs';
+
+const fixture = name => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const NOW = Date.parse('2026-11-25T12:00:00Z');
+const TOKEN = 'sk-ant-oat01-SECRET-TOKEN-VALUE';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-'));
+// A stand-in codex binary: prints the given tasks as `codex cloud list --json` does.
+function fakeCodex(dir, tasks) {
+  const bin = path.join(dir, 'codex');
+  fs.writeFileSync(bin, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({ tasks, cursor: null })}\nEOF\n`, { mode: 0o755 });
+  return bin;
+}
+const codexTask = (id, status, ageMs) => ({
+  id, url: `https://chatgpt.com/codex/tasks/${id}`, title: id, status,
+  updated_at: new Date(NOW - ageMs).toISOString(), environment_label: 'acme/app',
+});
+const claudeItem = (id, status_bucket, ageMs, extra = {}) => ({
+  id, title: id, status: 'active', status_bucket, worker_status: 'idle', environment_kind: 'anthropic_cloud',
+  config: { origin: 'ios', outcomes: [{ type: 'git_repository', git_info: { repo: 'acme/web' } }] },
+  created_at: new Date(NOW - ageMs - 1000).toISOString(), last_event_at: new Date(NOW - ageMs).toISOString(), ...extra,
+});
+function fakeClaude(items, seen = []) {
+  const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, auth: req.headers.authorization });
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ data: items(), next_cursor: null }));
+  });
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+const files = dir => Object.fromEntries(readSessions(dir.sessions).map(r => [r.id, r]));
+function setup() {
+  const root = tmp();
+  return { root, deck: root, sessions: path.join(root, 'sessions') };
+}
+
+test('Codex poller: each task from the last 24 hours becomes a cloud codex record with its task link', async () => {
+  const d = setup();
+  const codexBin = fakeCodex(d.root, [codexTask('task_a', 'ready', 3600e3), codexTask('task_old', 'ready', 30 * 24 * 3600e3)]);
+  await pollOnce('codex-cloud', { dir: d.deck, now: NOW, codexBin });
+  const got = files(d);
+  assert.deepEqual(Object.keys(got), ['task_a']);
+  assert.equal(got.task_a.tool, 'codex'); assert.equal(got.task_a.where, 'cloud');
+  assert.equal(got.task_a.jump.url, 'https://chatgpt.com/codex/tasks/task_a');
+  assert.equal(got.task_a.state, 'done');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.deck, 'sources.json'), 'utf8'))['codex-cloud'].state, 'connected');
+});
+
+test('Claude poller: each cloud session from the last 24 hours becomes a cloud claude record; bridge sessions are skipped; the token goes nowhere on disk', async () => {
+  const d = setup(); const seen = [];
+  const { server, base } = await fakeClaude(() => [
+    claudeItem('cse_a', 'review_ready', 60e3), claudeItem('cse_b', 'completed', 90 * 24 * 3600e3),
+    claudeItem('cse_bridge', 'completed', 60e3, { environment_kind: 'bridge' }),
+  ], seen);
+  try {
+    await pollOnce('claude-cloud', { dir: d.deck, now: NOW, claudeBase: base, token: TOKEN });
+  } finally { server.close(); }
+  const got = files(d);
+  assert.deepEqual(Object.keys(got), ['cse_a']);
+  assert.equal(got.cse_a.tool, 'claude'); assert.equal(got.cse_a.where, 'cloud');
+  assert.equal(got.cse_a.jump.url, 'https://claude.ai/code/cse_a');
+  assert.equal(seen[0].auth, `Bearer ${TOKEN}`);
+  for (const f of fs.readdirSync(d.deck, { recursive: true }))
+    if (fs.statSync(path.join(d.deck, f)).isFile()) assert.ok(!fs.readFileSync(path.join(d.deck, f), 'utf8').includes('SECRET-TOKEN'), f);
+});
+
+test('Claude down: that source is disconnected, Codex still updates, nothing throws', async () => {
+  const d = setup();
+  const codexBin = fakeCodex(d.root, [codexTask('task_a', 'pending', 60e3)]);
+  const st = startState(NOW);
+  await step(st, NOW + 5e3, { dir: d.deck, codexBin, claudeBase: 'http://127.0.0.1:1', token: TOKEN });
+  const status = JSON.parse(fs.readFileSync(path.join(d.deck, 'sources.json'), 'utf8'));
+  assert.equal(status['claude-cloud'].state, 'disconnected');
+  assert.equal(status['codex-cloud'].state, 'connected');
+  assert.equal(files(d).task_a.state, 'working');
+  assert.ok(!JSON.stringify(status).includes('SECRET'));
+});
+
+test('Claude without keychain access: disconnected quietly, no keychain read from the background loop', async () => {
+  const d = setup();
+  await pollOnce('claude-cloud', { dir: d.deck, now: NOW, readKeychain: () => { throw new Error('must not be called'); } });
+  const status = JSON.parse(fs.readFileSync(path.join(d.deck, 'sources.json'), 'utf8'));
+  assert.deepEqual([status['claude-cloud'].state, status['claude-cloud'].reason], ['disconnected', 'not-set-up']);
+});
+
+test('a failing poller backs off and is not retried before its time', async () => {
+  const d = setup(); let calls = 0;
+  const { server, base } = await fakeClaude(() => { calls++; return []; });
+  server.close();
+  const st = startState(NOW);
+  const o = { dir: d.deck, codexBin: fakeCodex(d.root, []), claudeBase: base, token: TOKEN };
+  await step(st, NOW + 1e3, o);
+  const first = st.p['claude-cloud'].nextAt;
+  await step(st, NOW + 6e3, o);
+  assert.equal(st.p['claude-cloud'].nextAt, first, 'not run again inside its wait');
+});
+
+test('after a 30 minute sleep both pollers run at once, and sessions that finished meanwhile show done', async () => {
+  const d = setup();
+  let claudeBucket = 'working', codexStatus = 'pending';
+  const codexBin = path.join(d.root, 'codex');
+  const writeCodex = () => fs.writeFileSync(codexBin, `#!/bin/sh\necho '${JSON.stringify({ tasks: [codexTask('task_a', codexStatus, 0)], cursor: null })}'\n`, { mode: 0o755 });
+  writeCodex();
+  const mk = () => [claudeItem('cse_a', claudeBucket, 0, claudeBucket === 'working' ? { worker_status: 'running' } : {})];
+  const { server, base } = await fakeClaude(mk);
+  const o = { dir: d.deck, codexBin, claudeBase: base, token: TOKEN };
+  try {
+    const st = startState(NOW);
+    await step(st, NOW + 1e3, o);
+    assert.deepEqual([files(d).cse_a.state, files(d).task_a.state], ['working', 'working']);
+    // The Mac sleeps; both finish; the clock jumps 30 minutes, and the very next tick catches up.
+    claudeBucket = 'completed'; codexStatus = 'ready'; writeCodex();
+    await step(st, NOW + 1e3 + 30 * 60e3 + 4e3, { ...o, now: NOW + 1e3 + 30 * 60e3 + 4e3 });
+    assert.deepEqual([files(d).cse_a.state, files(d).task_a.state], ['done', 'done']);
+  } finally { server.close(); }
+});
