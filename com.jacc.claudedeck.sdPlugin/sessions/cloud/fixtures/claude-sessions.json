@@ -1,0 +1,276 @@
+{
+ "data": [
+  {
+   "id": "cse_01C5NDzhKjZHH5gRFwHkMXWZ",
+   "title": "Session 1",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "connected",
+   "config": {
+    "origin": "claude_code_cli",
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/harness-one"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "need_input"
+    }
+   },
+   "created_at": "2026-10-09T21:15:56.398497Z",
+   "last_event_at": "2026-10-10T22:43:52.643331Z"
+  },
+  {
+   "id": "cse_01YNmcZmXT5sWERB4YXFfg3R",
+   "title": "Session 2",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "disconnected",
+   "config": {
+    "origin": "claude_code_cli",
+    "outcomes": []
+   },
+   "external_metadata": {
+    "post_turn_summary": {}
+   },
+   "created_at": "2026-10-09T21:14:25.694170Z",
+   "last_event_at": "2026-10-10T05:45:01.105221Z"
+  },
+  {
+   "id": "cse_01W9UHS1XUHB3saYZJQeKcbN",
+   "title": "Session 3",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "disconnected",
+   "config": {
+    "origin": "claude_code_cli",
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/time-tracker"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "completed"
+    }
+   },
+   "created_at": "2026-09-08T13:30:47.547509Z",
+   "last_event_at": "2026-09-19T01:09:15.559427Z"
+  },
+  {
+   "id": "cse_015zh3eNT3jwZHHxXahT3jtv",
+   "title": "Session 4",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "connected",
+   "config": {
+    "origin": "claude_code_cli",
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/design-system"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "review_ready"
+    }
+   },
+   "created_at": "2026-09-10T20:43:20.031306Z",
+   "last_event_at": "2026-09-11T00:36:13.238446Z"
+  },
+  {
+   "id": "cse_011qPNhGvDk5Poddg8TgWpUr",
+   "title": "Session 5",
+   "status": "active",
+   "status_bucket": "review_ready",
+   "worker_status": "idle",
+   "environment_kind": "anthropic_cloud",
+   "connection_status": "disconnected",
+   "config": {
+    "origin": "ios",
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "jdragon3001/better-resturant-search"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "review_ready"
+    }
+   },
+   "created_at": "2026-07-28T19:37:57.551648Z",
+   "last_event_at": "2026-07-28T20:16:06.876175Z"
+  },
+  {
+   "id": "cse_014q2FDzmuEG8gXHucc8o9Re",
+   "title": "Session 6",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "connected",
+   "config": {
+    "outcomes": []
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "need_input"
+    }
+   },
+   "created_at": "2026-07-14T20:43:47.705456Z",
+   "last_event_at": "2026-07-15T08:08:33.766031Z"
+  },
+  {
+   "id": "cse_01H4WGdjX7r1SWuPYChwa7mp",
+   "title": "Session 7",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "connected",
+   "config": {
+    "outcomes": []
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "review_ready"
+    }
+   },
+   "created_at": "2026-07-14T20:50:29.827352Z",
+   "last_event_at": "2026-07-15T01:58:17.059311Z"
+  },
+  {
+   "id": "cse_01AVRKr5RKD9ogV6Lw2WMzkL",
+   "title": "Session 8",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "idle",
+   "environment_kind": "bridge",
+   "connection_status": "connected",
+   "config": {
+    "outcomes": []
+   },
+   "external_metadata": {
+    "post_turn_summary": {}
+   },
+   "created_at": "2026-07-14T20:44:47.471004Z",
+   "last_event_at": "2026-07-14T20:50:57.128943Z"
+  },
+  {
+   "id": "cse_01Txjx9vqQp4yYLrDTZd9aAw",
+   "title": "Session 9",
+   "status": "active",
+   "status_bucket": "failed",
+   "worker_status": "idle",
+   "environment_kind": "anthropic_cloud",
+   "connection_status": "disconnected",
+   "config": {
+    "origin": "desktop_app",
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/harness-two"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {
+     "status_category": "failed"
+    }
+   },
+   "created_at": "2026-07-08T18:49:05.034150Z",
+   "last_event_at": "2026-07-08T18:51:52.198751Z"
+  },
+  {
+   "id": "cse_01UJjsUU591EpMrQA9p3mMps",
+   "title": "Session 10",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "requires_action",
+   "environment_kind": "bridge",
+   "connection_status": "disconnected",
+   "config": {
+    "outcomes": []
+   },
+   "external_metadata": {
+    "post_turn_summary": {}
+   },
+   "created_at": "2026-03-29T00:45:30.368227Z",
+   "last_event_at": "2026-03-29T20:30:47.552792Z"
+  },
+  {
+   "id": "cse_012PjKuUiMtxaYEqWAF9dVNE",
+   "title": "Session 11",
+   "status": "active",
+   "status_bucket": "review_ready",
+   "worker_status": "idle",
+   "connection_status": "disconnected",
+   "config": {
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/radar"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {}
+   },
+   "created_at": "2026-03-13T22:19:58.582291Z",
+   "last_event_at": "2026-03-13T22:19:59.661132Z"
+  },
+  {
+   "id": "cse_01X8LGPGkEYAqzrnFUrMVvVW",
+   "title": "Session 12",
+   "status": "archived",
+   "status_bucket": "completed",
+   "worker_status": "WORKER_STATUS_UNSPECIFIED",
+   "connection_status": "disconnected",
+   "config": {
+    "outcomes": [
+     {
+      "type": "git_repository",
+      "git_info": {
+       "repo": "acme/radar"
+      }
+     }
+    ]
+   },
+   "external_metadata": {
+    "post_turn_summary": {}
+   },
+   "created_at": "2026-03-13T22:18:06.420123Z",
+   "last_event_at": "2026-03-13T22:19:29.571298Z"
+  }
+ ],
+ "next_cursor": null
+}

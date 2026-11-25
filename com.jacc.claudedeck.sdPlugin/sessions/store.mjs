@@ -61,3 +61,11 @@ export function hideSession(id) {
   const { hidden } = readConfig();
   if (!hidden.includes(id)) setConfig({ hidden: [...hidden, id] });
 }
+
+// sources.json: { "<source>": { state: "connected" | "disconnected", reason, at, granted } }, one entry per cloud source.
+export const readSourceStatus = (dir = DECK_DIR) => readJson(path.join(dir, 'sources.json')) ?? {};
+
+export function writeSourceStatus(name, entry, dir = DECK_DIR) {
+  const all = readSourceStatus(dir);
+  writeJson(path.join(dir, 'sources.json'), { ...all, [name]: { ...all[name], ...entry } });
+}

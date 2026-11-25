@@ -1,0 +1,11 @@
+{
+ "session_id": "01a213be-8290-7d11-a76f-7f8bbee5161a",
+ "turn_id": "01a213be-84f2-7f10-898e-26197ed44716",
+ "transcript_path": "/Users/me/.codex/sessions/2026/11/25/rollout-2026-11-25T11-26-22-01a213be-8290-7d11-a76f-7f8bbee5161a.jsonl",
+ "cwd": "/private/tmp/capwork",
+ "hook_event_name": "Stop",
+ "model": "gpt-6.1-sol",
+ "permission_mode": "bypassPermissions",
+ "stop_hook_active": false,
+ "last_assistant_message": "The command failed: Operation not permitted."
+}
