@@ -14,8 +14,9 @@ const freePort = () => new Promise(r => { const s = net.createServer().listen(0,
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // `sessions` are record objects, `config` goes to config.json, `autoKeys` is how many keys
-// without a folder to put on the deck; `keys` entries may name another `action`. Returns the deck, with `home` (the plugin's HOME).
-export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = {}) {
+// without a folder to put on the deck; `keys` entries may name another `action`;
+// `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
+export async function startDeck({ sessions = [], config, autoKeys = 5, keys, defaultPort = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-deck-'));
   const deckDir = path.join(home, '.claude', 'deck');
   fs.mkdirSync(path.join(deckDir, 'sessions'), { recursive: true });
@@ -48,12 +49,12 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
   const actionOf = new Map(layout.map(k => [k.context, k.action ?? SESSION]));
   const child = spawn(process.execPath, [INDEX, '-port', String(wss.address().port), '-pluginUUID', 'u',
     '-registerEvent', 'registerPlugin', '-info', '{}'],
-  { env: { ...process.env, HOME: home, DECK_OPENER: opener, DECK_CLOCK: clockFile, DECK_SETUP_PORT: String(setupPort) }, stdio: 'inherit' });
+  { env: { ...process.env, HOME: home, DECK_OPENER: opener, DECK_CLOCK: clockFile, ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }) }, stdio: 'inherit' });
 
   const send = (event, context) => [...wss.clients].forEach(ws =>
     ws.send(JSON.stringify({ event, action: actionOf.get(context) ?? SESSION, context, payload: {} })));
   const deck = {
-    home, deckDir, put, images,
+    home, deckDir, put, images, pid: child.pid,
     setupUrl: `http://127.0.0.1:${setupPort}/`,
     // a request to the setup page's server; the body, when given, is sent as JSON
     async api(path, { body, headers = {} } = {}) {

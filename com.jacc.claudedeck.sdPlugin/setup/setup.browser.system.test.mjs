@@ -31,6 +31,19 @@ test('typing a nickname in the page puts it on the repo\'s key within 2 seconds'
     assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
   }));
 
+test('changing then clearing a nickname in the page follows on the key', () =>
+  withPage({ autoKeys: 2, sessions: [record('a', { project: '/code/payments', title: 'TASKA' })] }, async (page, deck) => {
+    const box = page.locator('#nicknames .row', { hasText: 'payments' }).getByPlaceholder('Nickname');
+    const labelled = text => deck.texts('k0').includes(text);
+    await box.fill('Cosmos'); await box.press('Enter');
+    await deck.until(() => labelled('Cosmos'), 'Cosmos');
+    await box.fill('Orbit'); await box.press('Enter');
+    await deck.until(() => labelled('Orbit') && !labelled('Cosmos'), 'Orbit to replace Cosmos');
+    await box.fill(''); await box.press('Enter');
+    await deck.until(() => labelled('payments') && !labelled('Orbit'), 'the repo name to return');
+    assert.deepEqual(deck.config().nicknames, {});
+  }));
+
 test('the page\'s pin, source, unhide, device and remove controls each change the deck', () =>
   withPage({ autoKeys: 8, sessions: [
     record('h', { title: 'HID1', state: 'blocked', project: '/code/hid' }),

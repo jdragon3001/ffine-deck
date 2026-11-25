@@ -128,3 +128,20 @@ test('a bad change is refused with 400 and writes nothing', () =>
     assert.equal((await set(deck, { off: [1] })).status, 400);
     assert.ok(!fs.existsSync(path.join(deck.deckDir, 'config.json')));
   }));
+
+test('the inspector\'s own link reaches this plugin\'s setup page on the fixed port', () =>
+  withDeck({ autoKeys: 1, defaultPort: true }, async deck => {
+    const href = fs.readFileSync(path.join(ROOT, 'inspector', 'index.html'), 'utf8').match(/href="(http:\/\/127\.0\.0\.1:\d+\/)"/)[1];
+    const owner = execFileSync('lsof', ['-nP', `-iTCP:${new URL(href).port}`, '-sTCP:LISTEN', '-Fp'], { encoding: 'utf8' });
+    assert.equal(owner.split('\n')[0], `p${deck.pid}`, 'the plugin under test holds the inspector\'s port (is another deck running?)');
+    const res = await fetch(href);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /Deck setup/);
+  }));
+
+test('pressing an ordinary session key opens nothing', () =>
+  withDeck({ keys: [{ context: 'k0', row: 0, column: 0 }] }, async deck => {
+    await deck.press('k0');
+    await new Promise(r => setTimeout(r, 500));
+    assert.deepEqual(deck.opened(), []);
+  }));
