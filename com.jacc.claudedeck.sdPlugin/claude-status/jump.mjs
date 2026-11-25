@@ -1,0 +1,40 @@
+// Brings a person to a Claude session, or opens a new one, in whatever app hosts it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { DECK_DIR } from './state.mjs';
+
+const VSCODE = 'com.microsoft.VSCode';
+const open = (...args) => execFile('/usr/bin/open', args, () => {});
+
+// Every VS Code window runs the companion extension, which watches this file; the window that
+// owns the session raises itself and shows the right terminal or Claude tab.
+function askEditor(request) {
+  fs.mkdirSync(DECK_DIR, { recursive: true });
+  const file = path.join(DECK_DIR, 'focus.json');
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...request, at: Date.now() }));
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
+
+export function jumpTo(session) {
+  const host = session.host ?? {};
+  if (inVSCodeFamily(host)) {
+    askEditor({ kind: 'focus', id: session.id, ancestors: session.ancestors ?? [],
+      tab: host.entrypoint === 'claude-vscode' });
+  } else if (host.bundle && /^[\w.-]+$/.test(host.bundle)) {
+    open('-b', host.bundle); // the desktop app or a plain terminal: bring the app forward
+  }
+}
+
+export function openFolder(folder) {
+  open('-b', VSCODE, folder);
+}
+
+// `mode` is 'terminal' (run `claude` in a new VS Code terminal) or 'tab' (the extension's tab).
+export function newSession(mode) {
+  if (mode === 'tab') return open('vscode://anthropic.claude-code/open');
+  open('-b', VSCODE);
+  setTimeout(() => askEditor({ kind: 'new-terminal' }), 400); // let VS Code take focus first
+}

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font: 13px -apple-system, Helvetica, sans-serif; color: #d8d8d8; background: transparent; margin: 8px; }
+    label { display: block; margin: 10px 0 4px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 6px; background: #3d3d3d; color: #fff; border: 1px solid #555; border-radius: 4px; }
+    p { color: #9a9a9a; font-size: 12px; margin: 6px 0 0; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div id="session" hidden>
+    <label for="folder">Project folder</label>
+    <input id="folder" placeholder="Empty: auto-fill with the next session" />
+    <p>Set a folder to pin this key to that project. Leave it empty and the key takes the next Claude session that no pinned key owns.</p>
+  </div>
+  <div id="new" hidden>
+    <label for="mode">Open the new session as</label>
+    <select id="mode">
+      <option value="terminal">VS Code terminal running claude</option>
+      <option value="tab">Claude Code extension tab</option>
+    </select>
+  </div>
+  <script>
+    // The deck app calls this when the inspector opens.
+    function connectElgatoStreamDeckSocket(port, uuid, registerEvent, app, actionInfo) {
+      const info = JSON.parse(actionInfo);
+      const settings = info.payload?.settings ?? {};
+      const ws = new WebSocket('ws://127.0.0.1:' + port);
+      ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
+      const save = () => ws.send(JSON.stringify({ event: 'setSettings', context: uuid, payload: settings }));
+
+      const isNew = info.action === 'com.jacc.claudedeck.new';
+      document.getElementById(isNew ? 'new' : 'session').hidden = false;
+      const folder = document.getElementById('folder');
+      const mode = document.getElementById('mode');
+      folder.value = settings.folder ?? '';
+      mode.value = settings.mode ?? 'terminal';
+      folder.onchange = () => { settings.folder = folder.value.trim(); save(); };
+      mode.onchange = () => { settings.mode = mode.value; save(); };
+    }
+  </script>
+</body>
+</html>

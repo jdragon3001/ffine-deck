@@ -1,0 +1,40 @@
+{
+  "SDKVersion": 2,
+  "Name": "Claude Code",
+  "Author": "jacc",
+  "Description": "See every Claude Code session at a glance and jump to it with one press.",
+  "Icon": "images/plugin",
+  "Category": "Claude Code",
+  "CategoryIcon": "images/plugin",
+  "CodePathMac": "index.mjs",
+  "CodePathWin": "index.mjs",
+  "Version": "0.1.0",
+  "URL": "https://code.claude.com/docs",
+  "OS": [{ "Platform": "mac", "MinimumVersion": "10.15" }],
+  "Software": { "MinimumVersion": "2.9" },
+  "Nodejs": { "Version": "20" },
+  "Actions": [
+    {
+      "UUID": "com.jacc.claudedeck.session",
+      "Name": "Claude session",
+      "Tooltip": "Shows a Claude Code session's state; press to jump to it. Leave the folder empty to auto-fill.",
+      "Icon": "images/session",
+      "States": [{ "Image": "images/session" }],
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "inspector/index.html"
+    },
+    {
+      "UUID": "com.jacc.claudedeck.new",
+      "Name": "New Claude session",
+      "Tooltip": "Starts a new Claude Code session in the front VS Code window.",
+      "Icon": "images/new",
+      "States": [{ "Image": "images/new" }],
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "inspector/index.html"
+    }
+  ]
+}

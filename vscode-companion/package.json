@@ -1,0 +1,16 @@
+{
+  "name": "claude-deck-companion",
+  "displayName": "Claude Deck Companion",
+  "description": "Lets the fifine Control Deck jump to the VS Code window, terminal or Claude tab that runs a Claude Code session.",
+  "publisher": "jacc",
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o claude-deck-companion.vsix"
+  }
+}
