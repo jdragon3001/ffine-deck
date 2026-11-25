@@ -22,7 +22,7 @@ test('with Claude cloud unreachable the plugin keeps running and drawing keys, C
     await deck.until(() => status()['claude-cloud']?.state === 'disconnected', 'Claude cloud to read disconnected');
     assert.equal(status()['claude-cloud'].reason, 'unreachable');
     assert.equal(status()['codex-cloud'].state, 'connected');
-    assert.ok(shows(deck, 'LOCAL1'));
+    await deck.until(() => shows(deck, 'LOCAL1'), 'the local session to stay on a key');
     deck.put(record('b', { title: 'LOCAL2', state: 'blocked' })); // the plugin still reacts after the failure
     await deck.until(() => shows(deck, 'LOCAL2'), 'a new local session to be drawn');
   } finally { delete process.env.DECK_SOURCES; deck.stop(); }

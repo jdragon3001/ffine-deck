@@ -13,6 +13,7 @@
 // The background loop never reads the keychain until `node sources.mjs claude` has done it once (the macOS
 // "allow access" dialog needs a person); until then the source shows disconnected (reason not-set-up).
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +70,8 @@ async function codexPage(cursor, o) {
   let out;
   try {
     out = (await run(o.codexBin ?? CODEX, ['cloud', 'list', '--json', '--limit', '20', ...(cursor ? ['--cursor', cursor] : [])],
-      { timeout: 30e3 })).stdout;
+      // codex writes error.log (with the account id) into its working folder, so keep it out of the plugin
+      { timeout: 30e3, cwd: os.tmpdir() })).stdout;
   } catch { throw new SourceError('cli'); }
   let body;
   try { body = JSON.parse(out); } catch { throw new SourceError('bad-response'); }
