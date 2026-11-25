@@ -1,0 +1,90 @@
+// The "Claude session" key: reads the session records and paints each key from the board rules.
+import os from 'node:os';
+import fs from 'node:fs';
+import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession } from './store.mjs';
+import { visible, layout, mostUrgent, shownState, label } from './board.mjs';
+import { keyImage } from './key-image.mjs';
+import { jumpTo, openFolder } from './jump.mjs';
+
+const LONG_PRESS_MS = 800; // a hold this long hides the session (the app sends a ~1s hold)
+
+function alive(pid) {
+  if (!pid) return true; // unknown: trust the record until its source removes it
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// Every valid record; a local one whose process has died without cleaning up is deleted.
+function loadSessions() {
+  return readSessions().filter(s => alive(s.pid) || (removeSession(s.id), false));
+}
+
+export function claudeKeys(deck) {
+  const keys = new Map();    // context -> { context, folder, row, column }
+  const seen = {};           // session id -> time its key was last pressed
+  const painted = new Map(); // context -> last image sent, to skip repaints
+  const downAt = new Map();  // context -> time its key went down
+  let sessions = [];
+  let config = readConfig();
+  let assigned = new Map();
+  let more = null;
+  let page = 0;
+  let blink = false;
+
+  function paint() {
+    const shown = visible(sessions, { now: Date.now(), seen, hidden: config.hidden });
+    ({ assigned, more } = layout([...keys.values()], shown, { seen, page }));
+    for (const key of keys.values()) {
+      const top = mostUrgent(assigned.get(key.context) ?? [], seen);
+      const state = top ? shownState(top, seen[top.id]) : 'empty';
+      const image = more?.context === key.context
+        ? keyImage({ state: 'more', title: `+${more.count} more` })
+        : top
+          ? keyImage({ state, title: top.title, label: label(top.project, config.nicknames), tool: top.tool,
+            cloud: top.where === 'cloud', count: assigned.get(key.context).length, blink: state === 'working' && blink })
+          : keyImage({ state: key.folder ? 'idle' : 'empty', title: key.folder ? 'no session' : '',
+            label: key.folder ? label(key.folder, config.nicknames) : '' });
+      if (painted.get(key.context) !== image) {
+        painted.set(key.context, image);
+        deck.setImage(key.context, image);
+      }
+    }
+  }
+
+  function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }
+
+  fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+  let timer;
+  const onChange = () => { clearTimeout(timer); timer = setTimeout(refresh, 50); };
+  fs.watch(SESSIONS_DIR, onChange);
+  fs.watch(DECK_DIR, onChange); // config.json
+  setInterval(() => { blink = !blink; paint(); }, 800);
+  setInterval(refresh, 5000); // catches sessions that went quiet or whose process died
+
+  const remember = ({ context, payload }) => {
+    keys.set(context, {
+      context,
+      folder: (payload.settings?.folder ?? '').trim().replace(/^~(?=\/|$)/, os.homedir()),
+      row: payload.coordinates?.row ?? 0,
+      column: payload.coordinates?.column ?? 0,
+    });
+    painted.delete(context);
+    deck.setTitle(context, ''); // the image carries the text
+    refresh();
+  };
+
+  return {
+    willAppear: remember,
+    didReceiveSettings: remember,
+    willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); },
+    keyDown: ({ context }) => downAt.set(context, Date.now()),
+    keyUp: ({ context }) => {
+      const held = Date.now() - (downAt.get(context) ?? Date.now());
+      downAt.delete(context);
+      if (more?.context === context) { page++; return paint(); }
+      const top = mostUrgent(assigned.get(context) ?? [], seen);
+      if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
+      else if (top) { seen[top.id] = Date.now(); paint(); jumpTo(top); }
+      else if (keys.get(context)?.folder) openFolder(keys.get(context).folder);
+    },
+  };
+}

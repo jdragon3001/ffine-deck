@@ -25,7 +25,8 @@ test('a pressed done session leaves after an hour of quiet, and stays when updat
     record('quiet', { title: 'QUIET', state: 'done', updatedAt: ago(61 * MIN) }),
     record('busy', { title: 'BUSY', state: 'done', updatedAt: ago(31 * MIN) })] }, async deck => {
     await deck.until(() => shows(deck, 'QUIET') && shows(deck, 'BUSY'), 'both sessions');
-    for (const c of ['k0', 'k1']) await deck.press(c);
+    // pressing a done session turns it idle and re-sorts the keys, so find each key again
+    for (const t of ['QUIET', 'BUSY']) await deck.press(['k0', 'k1'].find(c => deck.texts(c).includes(t)));
     await deck.until(() => !shows(deck, 'QUIET'), 'the quiet one to leave');
     assert.ok(shows(deck, 'BUSY'));
   }));
