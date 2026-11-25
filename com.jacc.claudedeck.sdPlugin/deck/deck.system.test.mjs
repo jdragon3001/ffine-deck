@@ -13,22 +13,53 @@ async function withDeck(opts, fn) {
   try { await fn(deck); } finally { deck.stop(); }
 }
 
-test('a session 25 hours quiet is not shown; one 23 hours quiet is', () =>
-  withDeck({ sessions: [record('old', { title: 'OLDONE', updatedAt: ago(25 * HOUR) }),
-    record('fresh', { title: 'FRESHONE', updatedAt: ago(23 * HOUR) })] }, async deck => {
-    await deck.until(() => shows(deck, 'FRESHONE'), 'the fresh session');
+test('a session 25 hours quiet, fed alone with free keys left, is shown on no key', () =>
+  withDeck({ autoKeys: 3, sessions: [record('old', { title: 'OLDONE', updatedAt: ago(25 * HOUR) })] }, async deck => {
+    await new Promise(r => setTimeout(r, 400)); // a few paints, so a late repaint would show
     assert.ok(!shows(deck, 'OLDONE'));
+    assert.ok(['k0', 'k1', 'k2'].every(c => deck.texts(c).join('') === '')); // every key blank
   }));
 
-test('a pressed done session leaves after an hour of quiet, and stays when updated within the hour', () =>
-  withDeck({ autoKeys: 2, sessions: [
-    record('quiet', { title: 'QUIET', state: 'done', updatedAt: ago(61 * MIN) }),
-    record('busy', { title: 'BUSY', state: 'done', updatedAt: ago(31 * MIN) })] }, async deck => {
-    await deck.until(() => shows(deck, 'QUIET') && shows(deck, 'BUSY'), 'both sessions');
-    // pressing a done session turns it idle and re-sorts the keys, so find each key again
-    for (const t of ['QUIET', 'BUSY']) await deck.press(['k0', 'k1'].find(c => deck.texts(c).includes(t)));
-    await deck.until(() => !shows(deck, 'QUIET'), 'the quiet one to leave');
-    assert.ok(shows(deck, 'BUSY'));
+test('a session 23 hours quiet, fed alone, is shown', () =>
+  withDeck({ autoKeys: 3, sessions: [record('fresh', { title: 'FRESHONE', updatedAt: ago(23 * HOUR) })] }, async deck => {
+    await deck.until(() => shows(deck, 'FRESHONE'), 'the fresh session');
+  }));
+
+test('a session leaves the deck when the clock passes 24 hours since its last activity', () =>
+  withDeck({ autoKeys: 3, sessions: [record('a', { title: 'AAA', updatedAt: Date.now() })] }, async deck => {
+    await deck.until(() => shows(deck, 'AAA'), 'the session');
+    deck.setClock(deck.clock() + 23 * HOUR);
+    await new Promise(r => setTimeout(r, 1000));
+    assert.ok(shows(deck, 'AAA'));
+    deck.setClock(deck.clock() + 2 * HOUR);
+    await deck.until(() => !shows(deck, 'AAA'), 'the session to leave');
+  }));
+
+test('a pressed done session leaves when the clock reaches 61 minutes with no update', () =>
+  withDeck({ autoKeys: 3, sessions: [record('d', { title: 'DONE1', state: 'done' })] }, async deck => {
+    const t0 = deck.clock();
+    await deck.until(() => shows(deck, 'DONE1'), 'the session');
+    await deck.press('k0');                       // minute 0
+    deck.setClock(t0 + 59 * MIN);
+    await new Promise(r => setTimeout(r, 1000));
+    assert.ok(shows(deck, 'DONE1'), 'still there at minute 59');
+    deck.setClock(t0 + 61 * MIN);
+    await deck.until(() => !shows(deck, 'DONE1'), 'the pressed session to leave at minute 61');
+  }));
+
+test('a pressed session that is updated at minute 30 is still shown at minute 61', () =>
+  withDeck({ autoKeys: 3, sessions: [record('d', { title: 'DONE2', state: 'done' })] }, async deck => {
+    const t0 = deck.clock();
+    await deck.until(() => shows(deck, 'DONE2'), 'the session');
+    await deck.press('k0');                       // minute 0
+    deck.setClock(t0 + 30 * MIN);
+    deck.put(record('d', { title: 'DONE2', state: 'working', updatedAt: t0 + 30 * MIN }));   // an update at minute 30
+    await new Promise(r => setTimeout(r, 500));
+    deck.setClock(t0 + 61 * MIN);
+    await new Promise(r => setTimeout(r, 1500));  // several paints
+    assert.ok(shows(deck, 'DONE2'), 'still there at minute 61');
+    deck.setClock(t0 + 91 * MIN);                 // 61 minutes after the update
+    await deck.until(() => !shows(deck, 'DONE2'), 'it to leave once quiet for an hour');
   }));
 
 test('holding a key for a second hides that session and the next one takes the key', () =>
@@ -50,16 +81,24 @@ test('a short press does not hide the session', () =>
     assert.ok(shows(deck, 'BBB'));
   }));
 
-test('20 sessions on 5 auto keys: last key says +16 more, urgent first, pressing it pages', () => {
-  const states = ['idle', 'working', 'blocked', 'done'];
-  const sessions = Array.from({ length: 20 }, (_, i) =>
-    record(`s${i}`, { title: `T${i}`, state: states[i % 4], updatedAt: ago(i * MIN) }));
+// 3 blocked + 1 done + 16 others, so the 4 urgent ones all fit on the first page of 4 session keys.
+const twenty = () => Array.from({ length: 20 }, (_, i) => record(`s${i}`, {
+  title: `T${i}`, updatedAt: ago(i * MIN),
+  state: i === 3 || i === 8 || i === 13 ? 'blocked' : i === 18 ? 'done' : ['idle', 'working'][i % 2],
+}));
+const keysShow = deck => ['k0', 'k1', 'k2', 'k3'].map(c => deck.texts(c).find(t => /^T\d+$/.test(t)));
+
+test('20 sessions on 5 auto keys: +16 more, every blocked or done one on page 1, the next page follows in order', () => {
+  const sessions = twenty();
+  // expected order, worked out here: needs-you, then done, then working, then idle; newest first within each
+  const rank = { blocked: 3, done: 2, working: 1, idle: 0 };
+  const order = [...sessions].sort((a, b) => rank[b.state] - rank[a.state] || b.updatedAt - a.updatedAt).map(s => s.title);
   return withDeck({ sessions }, async deck => {
     await deck.until(() => deck.texts('k4').includes('+16 more'), 'the more key');
-    const first = ['k0', 'k1', 'k2', 'k3'].map(c => deck.texts(c).find(t => /^T\d+$/.test(t)));
-    assert.ok(first.every(t => ['blocked', 'done'].includes(sessions[+t.slice(1)].state)), first.join());
+    assert.deepEqual(keysShow(deck), order.slice(0, 4));
+    assert.deepEqual(new Set(order.slice(0, 4)), new Set(['T3', 'T8', 'T13', 'T18']));
     await deck.press('k4');
-    await deck.until(() => ['k0', 'k1', 'k2', 'k3'].every(c => deck.texts(c).find(t => /^T\d+$/.test(t)) !== first[+c[1]]), 'page 2');
+    await deck.until(() => keysShow(deck).join() === order.slice(4, 8).join(), 'page 2 to hold sessions 5 to 8');
   });
 });
 

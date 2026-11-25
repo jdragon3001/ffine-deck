@@ -6,6 +6,11 @@ import { visible, layout, mostUrgent, shownState, label } from './board.mjs';
 import { keyImage } from './key-image.mjs';
 import { jumpTo, openFolder } from './jump.mjs';
 
+// The time the rules use. Tests set DECK_CLOCK to a file holding a time in ms to move the clock.
+function now() {
+  try { return Number(fs.readFileSync(process.env.DECK_CLOCK, 'utf8')); } catch { return Date.now(); }
+}
+
 const LONG_PRESS_MS = 800; // a hold this long hides the session (the app sends a ~1s hold)
 
 function alive(pid) {
@@ -31,7 +36,7 @@ export function claudeKeys(deck) {
   let blink = false;
 
   function paint() {
-    const shown = visible(sessions, { now: Date.now(), seen, hidden: config.hidden });
+    const shown = visible(sessions, { now: now(), seen, hidden: config.hidden });
     ({ assigned, more } = layout([...keys.values()], shown, { seen, page }));
     for (const key of keys.values()) {
       const top = mostUrgent(assigned.get(key.context) ?? [], seen);
@@ -83,7 +88,7 @@ export function claudeKeys(deck) {
       if (more?.context === context) { page++; return paint(); }
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
-      else if (top) { seen[top.id] = Date.now(); paint(); jumpTo(top); }
+      else if (top) { seen[top.id] = now(); paint(); jumpTo(top); }
       else if (keys.get(context)?.folder) openFolder(keys.get(context).folder);
     },
   };

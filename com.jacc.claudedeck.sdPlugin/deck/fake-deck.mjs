@@ -20,6 +20,8 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
   const put = s => fs.writeFileSync(path.join(deckDir, 'sessions', `${s.id}.json`), JSON.stringify(s));
   sessions.forEach(put);
   if (config) fs.writeFileSync(path.join(deckDir, 'config.json'), JSON.stringify(config));
+  const clockFile = path.join(home, 'clock');
+  fs.writeFileSync(clockFile, String(Date.now()));
   const opened = path.join(home, 'opened.txt');
   const opener = path.join(home, 'opener.sh');
   fs.writeFileSync(opener, `#!/bin/sh\necho "$@" >> "${opened}"\n`, { mode: 0o755 });
@@ -42,12 +44,15 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
   await new Promise(r => wss.on('listening', r));
   const child = spawn(process.execPath, [INDEX, '-port', String(wss.address().port), '-pluginUUID', 'u',
     '-registerEvent', 'registerPlugin', '-info', '{}'],
-  { env: { ...process.env, HOME: home, DECK_OPENER: opener }, stdio: 'inherit' });
+  { env: { ...process.env, HOME: home, DECK_OPENER: opener, DECK_CLOCK: clockFile }, stdio: 'inherit' });
 
   const send = (event, context) => [...wss.clients].forEach(ws =>
     ws.send(JSON.stringify({ event, action: SESSION, context, payload: {} })));
   const deck = {
     home, deckDir, put, images,
+    // moves the plugin's clock (ms since 1970)
+    setClock: ms => fs.writeFileSync(clockFile, String(ms)),
+    clock: () => Number(fs.readFileSync(clockFile, 'utf8')),
     svg: context => Buffer.from((images.get(context) ?? ',').split(',')[1], 'base64').toString(),
     // every text the key's image draws, in order
     texts: context => [...deck.svg(context).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1]),
