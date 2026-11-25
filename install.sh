@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs Claude Deck on this Mac: the fifine Control Deck plugin, the Claude Code hooks,
+# Installs Claude Deck on this Mac: the fifine Control Deck plugin, the Claude Code and Codex hooks,
 # and the VS Code companion extension. Safe to run again; it skips what is already in place.
 set -euo pipefail
 
@@ -18,8 +18,9 @@ if [ ! -d "$DECK_PLUGINS" ]; then
 fi
 ln -sfn "$PLUGIN" "$DECK_PLUGINS/com.jacc.claudedeck.sdPlugin"
 
-echo "3/4 Adding the Claude Code hooks to ~/.claude/settings.json"
-node "$ROOT/add-hooks.mjs" "$PLUGIN/claude-status/hook.mjs"
+echo "3/4 Adding the Claude Code and Codex hooks"
+node "$ROOT/add-hooks.mjs" "$PLUGIN/claude-status/hook.mjs" "$PLUGIN/codex-status/hook.mjs"
+echo "    Codex skips new hooks until you trust them: in Codex, open /hooks (app: Settings > Hooks) and trust the Claude Deck hook."
 
 echo "4/4 Installing the VS Code companion extension"
 if [ -x "$CODE" ]; then

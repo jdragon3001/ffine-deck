@@ -28,3 +28,11 @@ test('an event with an unsafe session id writes nothing and the hook still exits
   assert.deepEqual(r.files, []);
   assert.equal(r.status, 0);
 });
+
+test('a Claude desktop app session jumps to the Claude app, whatever app launched the hook', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-'));
+  const env = { ...process.env, HOME: home, CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', __CFBundleIdentifier: 'com.apple.Terminal' };
+  spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'd-1', cwd: '/c', prompt: 'hi' }), env });
+  const [r] = readSessions(path.join(home, '.claude', 'deck', 'sessions'));
+  assert.deepEqual([r.tool, r.where, r.jump.bundle], ['claude', 'local', 'com.anthropic.claudefordesktop']);
+});
