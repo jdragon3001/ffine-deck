@@ -3,25 +3,25 @@ import assert from 'node:assert/strict';
 import { keyImage } from './key-image.mjs';
 
 const svgOf = url => Buffer.from(url.split(',')[1], 'base64').toString();
+const drawn = svg => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+const LOGO = 'data:image/png;base64,AAAA';
 
 test('key image is an SVG data URL with the label escaped', () => {
-  const url = keyImage({ state: 'blocked', title: 'fix', label: 'a<b' });
+  const url = keyImage({ state: 'blocked', label: 'a<b', logo: LOGO });
   assert.ok(url.startsWith('data:image/svg+xml;base64,'));
   assert.match(svgOf(url), /a&#60;b/);
 });
 
-test('a cloud Codex session shows the title, the label, a Codex marker and a cloud marker', () => {
-  const svg = svgOf(keyImage({ state: 'done', title: 'ship it', label: 'Cosmos', tool: 'codex', cloud: true }));
-  assert.match(svg, />Cosmos</);
-  assert.match(svg, />ship it</);
-  assert.match(svg, />Codex</);
+test('a session key draws its logo and nickname but never the prompt', () => {
+  const svg = svgOf(keyImage({ state: 'done', title: 'please edit the hook', label: 'Cosmos', logo: LOGO, cloud: true }));
+  assert.deepEqual(drawn(svg), ['Cosmos']);
+  assert.match(svg, /<image href="data:image\/png;base64,AAAA"/);
   assert.match(svg, /id="cloud"/);
+  assert.match(svg, /<desc>please edit the hook<\/desc>/); // kept for tests and screen readers only
 });
 
-test('a local Claude session has no cloud marker', () => {
-  const svg = svgOf(keyImage({ state: 'working', title: 't', label: 'x', tool: 'claude' }));
-  assert.match(svg, />Claude</);
-  assert.doesNotMatch(svg, /id="cloud"/);
+test('a local session has no cloud marker', () => {
+  assert.doesNotMatch(svgOf(keyImage({ state: 'working', label: 'x', logo: LOGO })), /id="cloud"/);
 });
 
 test('the more key shows its text', () => {

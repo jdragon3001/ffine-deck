@@ -4,26 +4,49 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import crypto from 'node:crypto';
 import { readConfig, setConfig, readSessions, removeSession } from '../sessions/store.mjs';
+import { LOGO_DIR, toPng } from '../sessions/logos.mjs';
 
 export const DEFAULT_PORT = 47821; // fixed, so the inspector and a bookmark can link to it
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page.html');
 const MAX_BODY = 64 * 1024;
+const MAX_LOGO_BODY = 4 * 1024 * 1024; // an uploaded logo arrives as a data URL
 
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 };
 
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let text = '';
     req.on('data', chunk => {
       text += chunk;
-      if (text.length > MAX_BODY) { reject(new Error('too large')); req.destroy(); }
+      if (text.length > max) { reject(new Error('too large')); req.destroy(); }
     });
     req.on('end', () => { try { resolve(JSON.parse(text)); } catch (e) { reject(e); } });
   });
+}
+
+// { repo, data: 'data:image/png|jpeg|webp;base64,...' } sets a repo's logo; data null resets it to the tool's.
+// Only raster images are taken, and each is re-encoded to a 128px PNG, so nothing active reaches a key.
+function setLogo({ repo, data } = {}) {
+  if (typeof repo !== 'string' || !repo || repo.length > 200) throw new Error('invalid repo');
+  const logos = { ...readConfig().logos };
+  if (data === null) {
+    delete logos[repo];
+    return setConfig({ logos });
+  }
+  const m = typeof data === 'string' && data.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw new Error('send a PNG, JPEG or WebP image');
+  const tmp = path.join(os.tmpdir(), `deck-logo-${crypto.randomUUID()}.${m[1]}`);
+  fs.writeFileSync(tmp, Buffer.from(m[2], 'base64'));
+  const name = `repo-${crypto.createHash('sha1').update(repo).digest('hex').slice(0, 12)}-${Date.now()}.png`;
+  try { toPng(tmp, path.join(LOGO_DIR, name)); } finally { fs.rmSync(tmp, { force: true }); }
+  if (logos[repo]) fs.rmSync(path.join(LOGO_DIR, logos[repo]), { force: true });
+  setConfig({ logos: { ...logos, [repo]: name } });
 }
 
 // `keys()` lists the deck's session keys: [{ context, row, column, folder }].
@@ -44,11 +67,12 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys() });
     }
     if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
-    if (method !== 'POST' || !['/api/config', '/api/remove'].includes(url)) return json(res, 404, { error: 'not found' });
+    if (method !== 'POST' || !['/api/config', '/api/remove', '/api/logo'].includes(url)) return json(res, 404, { error: 'not found' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
     try {
-      const body = await readBody(req);
-      if (url === '/api/config') setConfig(body);
+      const body = await readBody(req, url === '/api/logo' ? MAX_LOGO_BODY : MAX_BODY);
+      if (url === '/api/logo') setLogo(body);
+      else if (url === '/api/config') setConfig(body);
       else if (typeof body?.id === 'string' && /^[\w-]{1,100}$/.test(body.id)) removeSession(body.id);
       else throw new Error('invalid session id');
       json(res, 200, { ok: true });

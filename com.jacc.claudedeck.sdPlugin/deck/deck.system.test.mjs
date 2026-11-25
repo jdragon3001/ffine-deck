@@ -102,12 +102,12 @@ test('20 sessions on 5 auto keys: +16 more, every blocked or done one on page 1,
   });
 });
 
-test('the label is the nickname for the repo, with Codex and cloud markers', () =>
+test('the label is the nickname for the repo, with the tool logo and a cloud marker', () =>
   withDeck({ autoKeys: 1, config: { nicknames: { cosmos: 'Cosmos' } },
     sessions: [record('c1', { tool: 'codex', where: 'cloud', project: 'acme/cosmos',
       jump: { url: 'https://chatgpt.com/codex/tasks/c1' } })] }, async deck => {
     await deck.until(() => deck.texts('k0').includes('Cosmos'), 'the nickname');
-    assert.ok(deck.texts('k0').includes('Codex'));
+    assert.match(deck.svg('k0'), /<image href="data:image\/png;base64,/);
     assert.match(deck.svg('k0'), /id="cloud"/);
   }));
 

@@ -67,7 +67,7 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys, def
     clock: () => Number(fs.readFileSync(clockFile, 'utf8')),
     svg: context => Buffer.from((images.get(context) ?? ',').split(',')[1], 'base64').toString(),
     // every text the key's image draws, in order
-    texts: context => [...deck.svg(context).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1]),
+    texts: context => [...deck.svg(context).matchAll(/<(?:text|desc)[^>]*>([^<]*)<\/(?:text|desc)>/g)].map(m => m[1]),
     async press(context, ms = 100) { send('keyDown', context); await sleep(ms); send('keyUp', context); },
     async until(check, what = 'condition') {
       for (let i = 0; i < 100; i++) { if (await check()) return; await sleep(30); }

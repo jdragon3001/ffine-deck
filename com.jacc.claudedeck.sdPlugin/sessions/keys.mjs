@@ -2,7 +2,8 @@
 import os from 'node:os';
 import fs from 'node:fs';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession } from './store.mjs';
-import { visible, layout, mostUrgent, shownState, label } from './board.mjs';
+import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
+import { logoFor } from './logos.mjs';
 import { keyImage } from './key-image.mjs';
 import { jumpTo, openFolder } from './jump.mjs';
 
@@ -51,9 +52,11 @@ export function claudeKeys(deck) {
       faces.set(key.context, result.more?.context === key.context
         ? keyImage({ state: 'more', title: `+${result.more.count} more` })
         : top
-          ? keyImage({ state, title: top.title, label: label(top.project, config.nicknames), tool: top.tool,
+          ? keyImage({ state, title: top.title, label: label(top.project, config.nicknames),
+            logo: logoFor(top.tool, projectName(top.project), config.logos),
             cloud: top.where === 'cloud', count: result.assigned.get(key.context).length, blink: state === 'working' && blink })
-          : keyImage({ state: key.folder ? 'idle' : 'empty', title: key.folder ? 'no session' : '',
+          : keyImage({ state: key.folder ? 'idle' : 'empty',
+            logo: key.folder ? logoFor(null, projectName(key.folder), config.logos) : '',
             label: key.folder ? label(key.folder, config.nicknames) : '' }));
     }
     return { ...result, faces };

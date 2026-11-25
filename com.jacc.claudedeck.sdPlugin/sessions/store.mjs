@@ -41,12 +41,12 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
-const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap };
+const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap };
 
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};
   return { ...c, hidden: c.hidden ?? [], hiddenDevices: c.hiddenDevices ?? [], off: c.off ?? [],
-    nicknames: c.nicknames ?? {}, pins: c.pins ?? {} };
+    nicknames: c.nicknames ?? {}, pins: c.pins ?? {}, logos: c.logos ?? {} };
 }
 
 // Replaces the named fields. Throws, and writes nothing, on an unknown field or a wrong shape.

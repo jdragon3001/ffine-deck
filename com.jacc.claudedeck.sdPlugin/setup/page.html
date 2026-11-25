@@ -18,6 +18,7 @@
     button { padding: 8px 12px; border: 1px solid #c7c7cc; border-radius: 6px; background: #fff; font: inherit; }
     label.row { cursor: pointer; }
     .empty { color: #6e6e73; padding: 8px 0; }
+    .logo-actions { display: flex; gap: 6px; }
     .deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 12px; background: #111114; border-radius: 14px; }
     .deck > * { width: 100%; aspect-ratio: 1; display: block; border-radius: 10px; background: #1c1c21; }
   </style>
@@ -80,6 +81,26 @@
       return next;
     };
 
+    // Upload a repo's own logo (PNG, JPEG or WebP), or reset it to the Claude / GPT default.
+    function logoPicker(repo, custom) {
+      const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true,
+        onchange: () => {
+          const f = file.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => sendLogo(repo, reader.result);
+          reader.readAsDataURL(f);
+        } });
+      return el('span', { className: 'logo-actions' }, file,
+        el('button', { onclick: () => file.click() }, custom ? 'Change logo' : 'Upload logo'),
+        custom ? el('button', { onclick: () => sendLogo(repo, null) }, 'Reset') : '');
+    }
+    async function sendLogo(repo, data) {
+      const res = await fetch('/api/logo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, data }) });
+      if (!res.ok) alert((await res.json()).error ?? 'Upload failed');
+      load();
+    }
+
     function render() {
       const { config, sessions, keys } = state;
       // newest activity first; repos with only a nickname and no session go last, A to Z
@@ -88,7 +109,8 @@
       const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])]
         .sort((a, b) => (lastActive[b] ?? 0) - (lastActive[a] ?? 0) || a.localeCompare(b));
       fill('nicknames', repos.map(r => el('div', { className: 'row' }, el('span', {}, r),
-        textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })))),
+        textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })),
+        logoPicker(r, Boolean(config.logos?.[r])))),
       'No repos yet. They appear when a session starts.');
 
       const folders = el('datalist', { id: 'folders' }, ...[...new Set(sessions.map(s => s.project))].map(p => el('option', { value: p })));

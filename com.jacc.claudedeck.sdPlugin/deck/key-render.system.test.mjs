@@ -11,7 +11,7 @@ import { decodePng } from './png.mjs';
 // The bounding box of solid pixels that differ from the key's background colour inside a region.
 // Regions stay inside the 10 px margin, clear of the rounded corners and the blocked key border (the bottom band starts 20 px in).
 function ink(img, [x0, y0, x1, y1]) {
-  const bg = img.at(72, 38); // empty face between the markers and the title
+  const bg = img.at(72, 101); // empty face between the logo and the label
   let box = null;
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
@@ -39,7 +39,7 @@ test('the nickname key reads Cosmos; the key with no nickname reads its repo nam
 
 test('each key is painted in its state colour', () => {
   assert.equal(hex(nick.at(72, 2)), '#1f9d4f'); // done
-  assert.equal(hex(repo.at(72, 12)), '#5a0f14'); // blocked
+  assert.equal(hex(repo.at(72, 12)), '#3a0b10'); // blocked
 });
 
 test('the label sits along the bottom, centred and unclipped', () => {
@@ -51,14 +51,15 @@ test('the label sits along the bottom, centred and unclipped', () => {
   }
 });
 
-test('the title fills the middle, above the label', () => {
-  assert.ok(ink(nick, [10, 44, 134, 104]));
-  assert.equal(ink(nick, [10, 104, 134, 112]), null, 'a clear gap between title and label');
+test('the logo fills the middle, with a clear gap above the label', () => {
+  for (const img of [nick, repo]) {
+    const b = ink(img, [30, 16, 114, 98]);
+    assert.ok(b && b.x1 - b.x0 > 50 && b.y1 - b.y0 > 50, JSON.stringify(b));
+    assert.equal(ink(img, [10, 97, 134, 107]), null, 'a clear gap between logo and label');
+  }
 });
 
-test('the Codex marker and the cloud marker are visible inside the top corners', () => {
-  const tool = ink(nick, [10, 10, 72, 38]);
-  assert.ok(tool && tool.x0 > 10, JSON.stringify(tool));
-  assert.ok(ink(nick, [74, 8, 108, 36]), 'cloud drawn');
-  assert.equal(ink(repo, [74, 8, 108, 36]), null, 'a local session has no cloud');
+test('the cloud marker sits in the top-left corner only on a cloud session', () => {
+  assert.ok(ink(nick, [14, 12, 42, 32]), 'cloud drawn');
+  assert.equal(ink(repo, [14, 12, 42, 32]), null, 'a local session has no cloud');
 });
