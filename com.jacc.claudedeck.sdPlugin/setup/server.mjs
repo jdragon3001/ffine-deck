@@ -27,7 +27,7 @@ function readBody(req) {
 }
 
 // `keys()` lists the deck's session keys: [{ context, row, column, folder }].
-export function serveSetup({ port = DEFAULT_PORT, keys }) {
+export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real: false, keys: [] }) }) {
   const server = http.createServer(async (req, res) => {
     // A web page on another origin, or a DNS name pointed at this Mac (rebinding), is refused.
     const selves = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]; // both name this Mac
@@ -43,6 +43,7 @@ export function serveSetup({ port = DEFAULT_PORT, keys }) {
     if (method === 'GET' && url === '/api/state') {
       return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys() });
     }
+    if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
     if (method !== 'POST' || !['/api/config', '/api/remove'].includes(url)) return json(res, 404, { error: 'not found' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
     try {

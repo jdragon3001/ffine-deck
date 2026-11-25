@@ -40,25 +40,45 @@ export function claudeKeys(deck) {
   // A pin set on the setup page beats the folder in the key's own settings panel.
   const pinned = k => expand(config.pins[k.context] ?? k.folder);
 
-  function paint() {
+  // The face of every key in `placed`, from the board rules; touches no deck state.
+  function facesFor(placed) {
     const shown = visible(sessions, { now: now(), seen, ...config });
-    const placed = [...keys.values()].map(k => ({ ...k, folder: pinned(k) }));
-    ({ assigned, more } = layout(placed, shown, { seen, page }));
+    const result = layout(placed, shown, { seen, page });
+    const faces = new Map();
     for (const key of placed) {
-      const top = mostUrgent(assigned.get(key.context) ?? [], seen);
+      const top = mostUrgent(result.assigned.get(key.context) ?? [], seen);
       const state = top ? shownState(top, seen[top.id]) : 'empty';
-      const image = more?.context === key.context
-        ? keyImage({ state: 'more', title: `+${more.count} more` })
+      faces.set(key.context, result.more?.context === key.context
+        ? keyImage({ state: 'more', title: `+${result.more.count} more` })
         : top
           ? keyImage({ state, title: top.title, label: label(top.project, config.nicknames), tool: top.tool,
-            cloud: top.where === 'cloud', count: assigned.get(key.context).length, blink: state === 'working' && blink })
+            cloud: top.where === 'cloud', count: result.assigned.get(key.context).length, blink: state === 'working' && blink })
           : keyImage({ state: key.folder ? 'idle' : 'empty', title: key.folder ? 'no session' : '',
-            label: key.folder ? label(key.folder, config.nicknames) : '' });
-      if (painted.get(key.context) !== image) {
-        painted.set(key.context, image);
-        deck.setImage(key.context, image);
+            label: key.folder ? label(key.folder, config.nicknames) : '' }));
+    }
+    return { ...result, faces };
+  }
+
+  const placedKeys = () => [...keys.values()].map(k => ({ ...k, folder: pinned(k) }));
+
+  function paint() {
+    let faces;
+    ({ assigned, more, faces } = facesFor(placedKeys()));
+    for (const [context, image] of faces) {
+      if (painted.get(context) !== image) {
+        painted.set(context, image);
+        deck.setImage(context, image);
       }
     }
+  }
+
+  // What the D6 shows now; with no session keys placed yet, a deck of 15 auto keys stands in.
+  function preview() {
+    const real = keys.size > 0;
+    const placed = real ? placedKeys() : Array.from({ length: 15 }, (_, i) =>
+      ({ context: `preview-${i}`, row: Math.floor(i / 5), column: i % 5, folder: '' }));
+    const { faces } = facesFor(placed);
+    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, image: faces.get(k.context) })) };
   }
 
   function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }
@@ -84,6 +104,7 @@ export function claudeKeys(deck) {
   };
 
   return {
+    preview,
     list: () => [...keys.values()].map(k => ({ context: k.context, row: k.row, column: k.column, folder: pinned(k) })),
     willAppear: remember,
     didReceiveSettings: remember,

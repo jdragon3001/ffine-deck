@@ -18,11 +18,17 @@
     button { padding: 8px 12px; border: 1px solid #c7c7cc; border-radius: 6px; background: #fff; font: inherit; }
     label.row { cursor: pointer; }
     .empty { color: #6e6e73; padding: 8px 0; }
+    .deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 12px; background: #111114; border-radius: 14px; }
+    .deck > * { width: 100%; aspect-ratio: 1; display: block; border-radius: 10px; background: #1c1c21; }
   </style>
 </head>
 <body>
   <h1>Deck setup</h1>
   <p class="empty">Changes save as you make them and show on the deck within a second.</p>
+
+  <h2>Deck</h2>
+  <div id="deck" class="deck" aria-label="What the deck's keys show now"></div>
+  <p id="deck-note" class="empty"></p>
 
   <h2>Repo nicknames</h2>
   <section id="nicknames"></section>
@@ -117,6 +123,22 @@
       state = await (await fetch('/api/state')).json();
       render();
     }
+    // The live deck: redrawn every second from what the plugin paints.
+    async function drawDeck() {
+      try {
+        const { real, keys } = await (await fetch('/api/preview')).json();
+        const grid = document.getElementById('deck');
+        grid.replaceChildren(...Array.from({ length: 15 }, (_, i) => {
+          const k = keys.find(k => k.row === Math.floor(i / 5) && k.column === i % 5);
+          return k?.image ? Object.assign(document.createElement('img'), { src: k.image, alt: '' }) : document.createElement('div');
+        }));
+        document.getElementById('deck-note').textContent = real
+          ? 'Live: these are the keys on your deck.'
+          : 'Preview: no Claude session keys are on the deck yet. Drag "Claude session" onto keys in the fifine Control Deck app; this shows what they would display.';
+      } catch {}
+    }
+    drawDeck();
+    setInterval(drawDeck, 1000);
     load();
     setInterval(() => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') load(); }, 3000);
   </script>
