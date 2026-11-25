@@ -15,6 +15,7 @@
     <label for="folder">Project folder</label>
     <input id="folder" placeholder="Empty: auto-fill with the next session" />
     <p>Set a folder to pin this key to that project. Leave it empty and the key takes the next Claude session that no pinned key owns.</p>
+    <p>Cloud sessions: Codex cloud tasks show up by themselves. For Claude cloud sessions, run <code>node sessions/cloud/sources.mjs claude</code> once in the plugin folder and click Always Allow on the keychain prompt; until then that source reads disconnected. Neither Claude nor Codex says which device started a cloud session, so hiding by device applies to local sessions only. Source status: <code>~/.claude/deck/sources.json</code>.</p>
   </div>
   <div id="new" hidden>
     <label for="mode">Open the new session as</label>
