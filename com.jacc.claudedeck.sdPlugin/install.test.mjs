@@ -19,12 +19,14 @@ fs.mkdirSync(path.join(home, '.codex'));
 fs.writeFileSync(path.join(home, '.codex/config.toml'), TOML);
 fs.mkdirSync(path.join(home, '.claude'));
 fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'other' }] }] } }));
-const install = () => spawnSync('bash', [INSTALL], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+const stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'stubs-'));
+fs.writeFileSync(path.join(stubs, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // the plugin's dependency install needs the network
+const install = () => spawnSync('bash', [INSTALL], { env: { ...process.env, HOME: home, CODE: '/none', PATH: `${stubs}:${process.env.PATH}` }, encoding: 'utf8' }); // no VS Code step: it needs the network
 const read = f => fs.readFileSync(path.join(home, f), 'utf8');
 const countOf = (cfg, event, marker) =>
   (cfg.hooks[event] ?? []).flatMap(g => g.hooks).filter(h => h.command.includes(marker)).length;
 
-// Runs npm and the VS Code packaging, so it is slower than a unit test.
+let trusted;
 test('install.sh registers both tools\' hooks once, backs up what it changed, and leaves notify alone', () => {
   for (let run = 1; run <= 2; run++) {
     const r = install();
@@ -35,9 +37,12 @@ test('install.sh registers both tools\' hooks once, backs up what it changed, an
     for (const e of CODEX_EVENTS) assert.equal(countOf(codex, e, 'codex-status/hook.mjs'), 1, `codex ${e} run ${run}`);
     assert.equal(claude.theme, 'dark');
     assert.equal(countOf(claude, 'Stop', 'other'), 1);
-    assert.equal(read('.codex/config.toml'), TOML);
-    assert.ok(read('.codex/config.toml').split('\n').includes(NOTIFY));
+    const toml = read('.codex/config.toml');
+    assert.ok(toml.split('\n').includes(NOTIFY), 'the notify line is byte-identical');
+    assert.match(toml, /\.codex\/hooks\.json:stop:0:0"\]\ntrusted_hash = "sha256:/, 'Codex trusts the hook');
+    assert.equal(toml, trusted ??= toml, 'a second run leaves config.toml as it was');
   }
+  assert.equal(read('.codex/config.toml.before-claude-deck'), TOML);
   assert.equal(JSON.parse(read('.claude/settings.json.before-claude-deck')).hooks.Stop.length, 1);
   assert.ok(!fs.existsSync(path.join(home, '.codex/hooks.json.before-claude-deck')), 'a new file has nothing to back up');
 });
