@@ -17,4 +17,5 @@ const actions = {
 
 const deck = connect(msg => actions[msg.action]?.[msg.event]?.(msg));
 actions['com.jacc.claudedeck.session'] = claudeKeys(deck);
-startSources(); // cloud Claude and Codex sessions, polled into the same session store
+// DECK_SOURCES (JSON) overrides the source options in tests: { claudeBase, token, codexBin }.
+startSources(JSON.parse(process.env.DECK_SOURCES ?? '{}')); // cloud Claude and Codex sessions, polled into the same session store
