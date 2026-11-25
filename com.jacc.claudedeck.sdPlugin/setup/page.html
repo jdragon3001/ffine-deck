@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Deck setup</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 15px -apple-system, Helvetica, sans-serif; margin: 0 auto; padding: 16px; max-width: 720px; color: #1d1d1f; background: #f5f5f7; overflow-wrap: anywhere; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    h2 { font-size: 16px; margin: 24px 0 8px; }
+    section { background: #fff; border-radius: 10px; padding: 4px 12px 12px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eee; }
+    .row:last-child { border-bottom: 0; }
+    .row > span { flex: 1 1 140px; min-width: 0; }
+    .row small { display: block; color: #6e6e73; }
+    input[type=text] { flex: 1 1 160px; min-width: 0; padding: 8px; border: 1px solid #c7c7cc; border-radius: 6px; font: inherit; }
+    button { padding: 8px 12px; border: 1px solid #c7c7cc; border-radius: 6px; background: #fff; font: inherit; }
+    label.row { cursor: pointer; }
+    .empty { color: #6e6e73; padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>Deck setup</h1>
+  <p class="empty">Changes save as you make them and show on the deck within a second.</p>
+
+  <h2>Repo nicknames</h2>
+  <section id="nicknames"></section>
+
+  <h2>Pinned keys</h2>
+  <section id="pins"></section>
+
+  <h2>Sources</h2>
+  <section id="sources"></section>
+
+  <h2>Devices</h2>
+  <section id="devices"></section>
+
+  <h2>Sessions</h2>
+  <section id="sessions"></section>
+
+  <script>
+    const SOURCES = [['claude', 'local', 'Claude Code, this Mac'], ['claude', 'cloud', 'Claude Code, cloud'],
+      ['codex', 'local', 'Codex, this Mac'], ['codex', 'cloud', 'Codex, cloud']];
+    const repoName = project => project.split('/').filter(Boolean).pop() || project;
+    const $ = id => document.getElementById(id);
+    let state;
+
+    // Each change sends one field; the server writes it and the deck repaints.
+    const save = async patch => {
+      await fetch('/api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
+      await load();
+    };
+    const without = (list, x) => list.filter(v => v !== x);
+    const toggled = (list, x, on) => (on ? [...without(list, x), x] : without(list, x));
+
+    function el(tag, props = {}, ...kids) {
+      const e = Object.assign(document.createElement(tag), props);
+      e.append(...kids);
+      return e;
+    }
+    const textInput = (value, placeholder, onchange, list) => {
+      const input = el('input', { type: 'text', value, placeholder, onchange: ev => onchange(ev.target.value.trim()) });
+      if (list) input.setAttribute('list', list); // `list` is read-only as a property
+      return input;
+    };
+    const checkRow = (title, note, checked, onchange) =>
+      el('label', { className: 'row' }, el('input', { type: 'checkbox', checked, onchange: ev => onchange(ev.target.checked) }),
+        el('span', {}, title, el('small', {}, note)));
+    const fill = (id, rows, none) => $(id).replaceChildren(...(rows.length ? rows : [el('div', { className: 'empty' }, none)]));
+    const withKey = (map, key, value) => {
+      const next = { ...map };
+      if (value) next[key] = value; else delete next[key];
+      return next;
+    };
+
+    function render() {
+      const { config, sessions, keys } = state;
+      const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])].sort();
+      fill('nicknames', repos.map(r => el('div', { className: 'row' }, el('span', {}, r),
+        textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })))),
+      'No repos yet. They appear when a session starts.');
+
+      const folders = el('datalist', { id: 'folders' }, ...[...new Set(sessions.map(s => s.project))].map(p => el('option', { value: p })));
+      fill('pins', [folders, ...keys.sort((a, b) => a.row - b.row || a.column - b.column).map(k =>
+        el('div', { className: 'row' }, el('span', {}, `Key row ${k.row + 1}, column ${k.column + 1}`,
+          el('small', {}, k.folder ? 'pinned' : 'takes the next session')),
+        textInput(config.pins[k.context] ?? '', 'Folder or repo to pin', v => save({ pins: withKey(config.pins, k.context, v) }), 'folders'))),
+      ], 'No session keys on the deck.');
+
+      fill('sources', SOURCES.map(([tool, where, name]) => checkRow(name, `${tool}:${where}`, !config.off.includes(`${tool}:${where}`),
+        on => save({ off: toggled(config.off, `${tool}:${where}`, !on) }))), '');
+
+      const devices = [...new Set([...sessions.map(s => s.device), ...config.hiddenDevices])].sort();
+      fill('devices', devices.map(d => checkRow(d, 'show its sessions', !config.hiddenDevices.includes(d),
+        on => save({ hiddenDevices: toggled(config.hiddenDevices, d, !on) }))), 'No devices yet.');
+
+      const ids = [...new Set([...sessions.map(s => s.id), ...config.hidden])];
+      fill('sessions', ids.map(id => {
+        const s = sessions.find(x => x.id === id);
+        return el('div', { className: 'row' },
+          el('span', {}, s ? (s.title || s.id) : id, el('small', {}, s ? `${repoName(s.project)} · ${s.tool} ${s.where} · ${s.device}` : 'no longer running')),
+          el('button', { onclick: () => save({ hidden: toggled(config.hidden, id, !config.hidden.includes(id)) }) },
+            config.hidden.includes(id) ? 'Unhide' : 'Hide'),
+          s ? el('button', { onclick: async () => {
+            await fetch('/api/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
+            load();
+          } }, 'Remove') : '');
+      }), 'No sessions.');
+    }
+
+    async function load() {
+      state = await (await fetch('/api/state')).json();
+      render();
+    }
+    load();
+    setInterval(() => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') load(); }, 3000);
+  </script>
+</body>
+</html>

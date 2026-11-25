@@ -1,0 +1,7 @@
+{
+  "name": "claude-deck-dev",
+  "private": true,
+  "scripts": {
+    "dev": "HOME=$(mktemp -d) node -e \"import('./com.jacc.claudedeck.sdPlugin/setup/server.mjs').then(m => m.serveSetup({ port: +process.env.PORT, keys: () => [] }))\""
+  }
+}

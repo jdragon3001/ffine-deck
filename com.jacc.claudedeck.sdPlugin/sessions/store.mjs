@@ -36,15 +36,30 @@ export function removeSession(id, dir = SESSIONS_DIR) {
   fs.rmSync(path.join(dir, `${id}.json`), { force: true });
 }
 
-// config.json: { hidden: [session ids], nicknames: { repoName: "Nickname" } }
+// config.json: what the person set on the setup page or by long-press. Every field is optional.
+//   hidden: [session ids]            hiddenDevices: [device names]    off: ["tool:where"] sources turned off
+//   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
+const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
+const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
+const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap };
+
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};
-  return { ...c, hidden: c.hidden ?? [], nicknames: c.nicknames ?? {} };
+  return { ...c, hidden: c.hidden ?? [], hiddenDevices: c.hiddenDevices ?? [], off: c.off ?? [],
+    nicknames: c.nicknames ?? {}, pins: c.pins ?? {} };
+}
+
+// Replaces the named fields. Throws, and writes nothing, on an unknown field or a wrong shape.
+export function setConfig(patch) {
+  if (!isMap(patch, true)) throw new Error('invalid config: not an object');
+  const bad = Object.entries(patch).filter(([k, v]) => !CONFIG_FIELDS[k]?.(v)).map(([k]) => k);
+  if (bad.length) throw new Error(`invalid config fields: ${bad.join(', ')}`);
+  writeJson(CONFIG_FILE, { ...readConfig(), ...patch });
 }
 
 export function hideSession(id) {
-  const c = readConfig();
-  if (!c.hidden.includes(id)) writeJson(CONFIG_FILE, { ...c, hidden: [...c.hidden, id] });
+  const { hidden } = readConfig();
+  if (!hidden.includes(id)) setConfig({ hidden: [...hidden, id] });
 }
 
 // sources.json: { "<source>": { state: "connected" | "disconnected", reason, at, granted } }, one entry per cloud source.

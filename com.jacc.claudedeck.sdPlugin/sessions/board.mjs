@@ -18,11 +18,12 @@ const byUrgency = seen => (a, b) =>
 
 export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(seen))[0] ?? null;
 
-// The sessions that stay on the deck. `seen` maps session id -> time its key was last pressed.
-export function visible(sessions, { now, seen = {}, hidden = [] }) {
+// The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
+// (off holds "tool:where", e.g. "codex:cloud"), not too quiet. `seen` maps session id -> time its key was last pressed.
+export function visible(sessions, { now, seen = {}, hidden = [], hiddenDevices = [], off = [] }) {
   return sessions.filter(s => {
     const quiet = now - s.updatedAt;
-    return !hidden.includes(s.id) && quiet <= QUIET_LIMIT && !(seen[s.id] && quiet > PRESSED_LIMIT);
+    return !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && quiet > PRESSED_LIMIT);
   });
 }
 

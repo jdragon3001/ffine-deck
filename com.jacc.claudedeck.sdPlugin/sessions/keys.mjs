@@ -23,6 +23,8 @@ function loadSessions() {
   return readSessions().filter(s => alive(s.pid) || (removeSession(s.id), false));
 }
 
+const expand = folder => folder.trim().replace(/^~(?=\/|$)/, os.homedir());
+
 export function claudeKeys(deck) {
   const keys = new Map();    // context -> { context, folder, row, column }
   const seen = {};           // session id -> time its key was last pressed
@@ -35,10 +37,14 @@ export function claudeKeys(deck) {
   let page = 0;
   let blink = false;
 
+  // A pin set on the setup page beats the folder in the key's own settings panel.
+  const pinned = k => expand(config.pins[k.context] ?? k.folder);
+
   function paint() {
-    const shown = visible(sessions, { now: now(), seen, hidden: config.hidden });
-    ({ assigned, more } = layout([...keys.values()], shown, { seen, page }));
-    for (const key of keys.values()) {
+    const shown = visible(sessions, { now: now(), seen, ...config });
+    const placed = [...keys.values()].map(k => ({ ...k, folder: pinned(k) }));
+    ({ assigned, more } = layout(placed, shown, { seen, page }));
+    for (const key of placed) {
       const top = mostUrgent(assigned.get(key.context) ?? [], seen);
       const state = top ? shownState(top, seen[top.id]) : 'empty';
       const image = more?.context === key.context
@@ -68,7 +74,7 @@ export function claudeKeys(deck) {
   const remember = ({ context, payload }) => {
     keys.set(context, {
       context,
-      folder: (payload.settings?.folder ?? '').trim().replace(/^~(?=\/|$)/, os.homedir()),
+      folder: payload.settings?.folder ?? '',
       row: payload.coordinates?.row ?? 0,
       column: payload.coordinates?.column ?? 0,
     });
@@ -78,6 +84,7 @@ export function claudeKeys(deck) {
   };
 
   return {
+    list: () => [...keys.values()].map(k => ({ context: k.context, row: k.row, column: k.column, folder: pinned(k) })),
     willAppear: remember,
     didReceiveSettings: remember,
     willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); },
@@ -89,7 +96,7 @@ export function claudeKeys(deck) {
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
       else if (top) { seen[top.id] = now(); paint(); jumpTo(top); }
-      else if (keys.get(context)?.folder) openFolder(keys.get(context).folder);
+      else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
     },
   };
 }

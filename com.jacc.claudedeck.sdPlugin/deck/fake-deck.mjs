@@ -3,17 +3,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 const INDEX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.mjs');
 const SESSION = 'com.jacc.claudedeck.session';
+const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // `sessions` are record objects, `config` goes to config.json, `autoKeys` is how many keys
-// without a folder to put on the deck. Returns the deck, with `home` (the plugin's HOME).
-export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = {}) {
+// without a folder to put on the deck; `keys` entries may name another `action`;
+// `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
+export async function startDeck({ sessions = [], config, autoKeys = 5, keys, defaultPort = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-deck-'));
   const deckDir = path.join(home, '.claude', 'deck');
   fs.mkdirSync(path.join(deckDir, 'sessions'), { recursive: true });
@@ -34,7 +37,7 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
       const m = JSON.parse(raw.toString());
       if (m.event === 'registerPlugin') {
         for (const k of layout) {
-          ws.send(JSON.stringify({ event: 'willAppear', action: SESSION, context: k.context,
+          ws.send(JSON.stringify({ event: 'willAppear', action: k.action ?? SESSION, context: k.context,
             payload: { coordinates: { row: k.row, column: k.column }, settings: k.settings ?? {} } }));
         }
       }
@@ -42,14 +45,23 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
     });
   });
   await new Promise(r => wss.on('listening', r));
+  const setupPort = await freePort();
+  const actionOf = new Map(layout.map(k => [k.context, k.action ?? SESSION]));
   const child = spawn(process.execPath, [INDEX, '-port', String(wss.address().port), '-pluginUUID', 'u',
     '-registerEvent', 'registerPlugin', '-info', '{}'],
-  { env: { ...process.env, HOME: home, DECK_OPENER: opener, DECK_CLOCK: clockFile }, stdio: 'inherit' });
+  { env: { ...process.env, HOME: home, DECK_OPENER: opener, DECK_CLOCK: clockFile, ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }) }, stdio: 'inherit' });
 
   const send = (event, context) => [...wss.clients].forEach(ws =>
-    ws.send(JSON.stringify({ event, action: SESSION, context, payload: {} })));
+    ws.send(JSON.stringify({ event, action: actionOf.get(context) ?? SESSION, context, payload: {} })));
   const deck = {
-    home, deckDir, put, images,
+    home, deckDir, put, images, pid: child.pid,
+    setupUrl: `http://127.0.0.1:${setupPort}/`,
+    // a request to the setup page's server; the body, when given, is sent as JSON
+    async api(path, { body, headers = {} } = {}) {
+      const res = await fetch(`http://127.0.0.1:${setupPort}${path}`, body === undefined ? { headers } : {
+        method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+      return { status: res.status, text: await res.text() };
+    },
     // moves the plugin's clock (ms since 1970)
     setClock: ms => fs.writeFileSync(clockFile, String(ms)),
     clock: () => Number(fs.readFileSync(clockFile, 'utf8')),
@@ -65,7 +77,8 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys } = 
     config: () => JSON.parse(fs.readFileSync(path.join(deckDir, 'config.json'), 'utf8')),
     stop() { child.kill(); wss.close(); fs.rmSync(home, { recursive: true, force: true }); },
   };
-  await deck.until(() => images.size >= layout.length, 'the first paint');
+  const painted = layout.filter(k => actionOf.get(k.context) === SESSION).length;
+  await deck.until(() => images.size >= painted, 'the first paint');
   return deck;
 }
 

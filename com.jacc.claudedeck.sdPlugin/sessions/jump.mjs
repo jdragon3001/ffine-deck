@@ -33,6 +33,8 @@ export function jumpTo(session) {
   }
 }
 
+export const openUrl = url => open(url);
+
 export function openFolder(folder) {
   open('-b', VSCODE, folder);
 }
