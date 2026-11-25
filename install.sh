@@ -1,15 +1,15 @@
 #!/bin/bash
-# Installs Claude Deck on this Mac: the fifine Control Deck plugin, the Claude Code hooks,
+# Installs Claude Deck on this Mac: the fifine Control Deck plugin, the Claude Code and Codex hooks,
 # and the VS Code companion extension. Safe to run again; it skips what is already in place.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$ROOT/com.jacc.claudedeck.sdPlugin"
 DECK_PLUGINS="$HOME/Library/Application Support/HotSpot/StreamDock/plugins"
-CODE="/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"
+CODE="${CODE:-/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code}"
 
 echo "1/4 Installing the plugin's one dependency"
-(cd "$PLUGIN" && npm install --silent --omit=dev)
+[ -d "$PLUGIN/node_modules/ws" ] || (cd "$PLUGIN" && npm install --silent --omit=dev)
 
 echo "2/4 Linking the plugin into the fifine Control Deck app"
 if [ ! -d "$DECK_PLUGINS" ]; then
@@ -18,8 +18,9 @@ if [ ! -d "$DECK_PLUGINS" ]; then
 fi
 ln -sfn "$PLUGIN" "$DECK_PLUGINS/com.jacc.claudedeck.sdPlugin"
 
-echo "3/4 Adding the Claude Code hooks to ~/.claude/settings.json"
-node "$ROOT/add-hooks.mjs" "$PLUGIN/claude-status/hook.mjs"
+echo "3/4 Adding the Claude Code and Codex hooks"
+node "$ROOT/add-hooks.mjs" "$PLUGIN/claude-status/hook.mjs" "$PLUGIN/codex-status/hook.mjs"
+node "$ROOT/trust-codex-hooks.mjs"
 
 echo "4/4 Installing the VS Code companion extension"
 if [ -x "$CODE" ]; then

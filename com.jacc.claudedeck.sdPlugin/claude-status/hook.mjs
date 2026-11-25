@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Claude Code hook: records each session's state in ~/.claude/deck/sessions/<session_id>.json
-// for the deck plugin to read. Never fails or slows the session: any error exits 0 quietly.
+// Claude Code and Codex hook: records each session's state in ~/.claude/deck/sessions/<session_id>.json
+// for the deck plugin to read (codex-status/hook.mjs runs this with DECK_TOOL=codex).
+// Never fails or slows the session: any error exits 0 quietly.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,8 @@ import { execFileSync } from 'node:child_process';
 import { nextState } from './state.mjs';
 import { SESSIONS_DIR, writeSession, removeSession } from '../sessions/store.mjs';
 
+const TOOL = process.env.DECK_TOOL === 'codex' ? 'codex' : 'claude';
+const APP = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish']);
 
 // The process chain above this hook: the shell that ran it, then Claude, then whatever hosts
@@ -41,10 +44,13 @@ function main() {
   if (!jump) {
     const chain = ancestors();
     pid = chain.find(p => !SHELLS.has(p.comm))?.pid;
+    const { __CFBundleIdentifier: host, CLAUDE_CODE_ENTRYPOINT: entrypoint, TERM_PROGRAM: term } = process.env;
+    // The desktop apps name themselves in the entrypoint (Claude) or leave no terminal behind (Codex).
+    const inApp = entrypoint?.startsWith('claude-desktop') || (TOOL === 'codex' && !term && !host);
     jump = {
-      bundle: process.env.__CFBundleIdentifier ?? null,
-      entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT ?? null,
-      term: process.env.TERM_PROGRAM ?? null,
+      bundle: inApp ? APP[TOOL] : host ?? null,
+      entrypoint: entrypoint ?? null,
+      term: term ?? null,
       ancestors: chain.map(p => p.pid),
     };
   }
@@ -53,7 +59,7 @@ function main() {
     title = input.prompt.replace(/\s+/g, ' ').trim().slice(0, 40);
   }
   writeSession({
-    id, tool: 'claude', where: 'local', device: os.hostname(),
+    id, tool: TOOL, where: 'local', device: os.hostname(),
     project: process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd(),
     title, state, startedAt: old.startedAt ?? now, updatedAt: now, jump, ...(pid ? { pid } : {}),
   });

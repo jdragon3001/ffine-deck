@@ -18,3 +18,8 @@ test('hook events move a session through idle, working, blocked and done', () =>
 test('the idle reminder after a finished session keeps it showing done', () => {
   assert.equal(ev('Notification', { notification_type: 'idle_prompt' }), null);
 });
+
+test('a Codex approval request blocks the session and an interrupt returns it to idle', () => {
+  assert.equal(ev('PermissionRequest', { tool_name: 'Bash' }), 'blocked');
+  assert.equal(ev('Interrupt'), 'idle');
+});

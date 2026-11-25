@@ -10,6 +10,9 @@ export function nextState(input) {
     case 'UserPromptSubmit': return 'working';
     case 'PreToolUse': return DECISION_TOOLS.has(input.tool_name) ? 'blocked' : 'working';
     case 'PostToolUse': return 'working';
+    // Codex: an approval request waits on a person; an interrupt hands the turn back to them.
+    case 'PermissionRequest': return 'blocked';
+    case 'Interrupt': return 'idle';
     // idle_prompt fires after a finished session sits unanswered; the key already shows done.
     case 'Notification': return input.notification_type === 'idle_prompt' ? null : 'blocked';
     case 'Stop': return 'done';
