@@ -1,4 +1,4 @@
-// Pure modules (first line says "Pure") may import only other pure modules and no I/O.
+// Pure modules (a line says "// Pure", wherever it sits) may import only other pure modules and no I/O.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const importsOf = text => [...text.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+
 
 test('pure modules import no I/O module and only pure modules', () => {
   const files = sources(ROOT);
-  const pure = new Set(files.filter(f => /^\/\/ Pure\b/.test(fs.readFileSync(f, 'utf8'))));
+  const pure = new Set(files.filter(f => /^\/\/ Pure\b/m.test(fs.readFileSync(f, 'utf8'))));
   assert.ok(pure.size >= 3, 'found the pure modules');
   const bad = [];
   for (const f of pure) {
