@@ -17,14 +17,14 @@ const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'codex-hook-'));
 test('a Codex turn reports working, then blocked on an approval request, then done', () => {
   const home = scratch();
   const seen = [];
-  const base = { session_id: 'thr_1', turn_id: 't1', cwd: '/code/cosmos', model: 'gpt', transcript_path: null };
-  for (const e of [
-    { hook_event_name: 'UserPromptSubmit', prompt: 'fix the build' },
-    { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf x', description: 'delete' } },
-    { hook_event_name: 'SomethingNew' },
-    { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'done' },
+  const sample = name => fs.readFileSync(path.join(HERE, 'samples', `${name}.json`), 'utf8');
+  for (const payload of [
+    sample('user-prompt-submit'),
+    sample('permission-request'),
+    JSON.stringify({ ...JSON.parse(sample('stop')), hook_event_name: 'SomethingNew' }), // an unknown event changes nothing
+    sample('stop'),
   ]) {
-    assert.equal(send(HOOKS.codex, home, JSON.stringify({ ...base, ...e })).status, 0);
+    assert.equal(send(HOOKS.codex, home, payload).status, 0);
     const [r] = readSessions(sessionsOf(home));
     seen.push([r.state, r.tool, r.where]);
   }
