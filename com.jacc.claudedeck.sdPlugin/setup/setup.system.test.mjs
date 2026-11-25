@@ -145,3 +145,15 @@ test('pressing an ordinary session key opens nothing', () =>
     await new Promise(r => setTimeout(r, 500));
     assert.deepEqual(deck.opened(), []);
   }));
+
+test('every config field refuses a wrong shape and an unknown field, and writes nothing', () =>
+  withDeck({ autoKeys: 1 }, async deck => {
+    for (const bad of [{ pins: { k0: 5 } }, { pins: ['x'] }, { hidden: 'a' }, { hiddenDevices: [null] }, { off: {} },
+      { nicknames: { a: 1 } }, { colour: 'red' }, null, []]) {
+      assert.equal((await set(deck, bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await deck.api('/api/remove', { body: { id: '' } })).status, 400);
+    assert.equal((await deck.api('/api/remove', { body: {} })).status, 400);
+    assert.equal((await deck.api('/api/remove', { body: { id: 5 } })).status, 400);
+    assert.ok(!fs.existsSync(path.join(deck.deckDir, 'config.json')));
+  }));

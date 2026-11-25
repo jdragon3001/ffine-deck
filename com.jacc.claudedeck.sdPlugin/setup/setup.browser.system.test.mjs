@@ -44,41 +44,72 @@ test('changing then clearing a nickname in the page follows on the key', () =>
     assert.deepEqual(deck.config().nicknames, {});
   }));
 
-test('the page\'s pin, source, unhide, device and remove controls each change the deck', () =>
-  withPage({ autoKeys: 8, sessions: [
-    record('h', { title: 'HID1', state: 'blocked', project: '/code/hid' }),
-    record('a', { title: 'AAA', project: '/code/alpha' }), record('b', { title: 'BBB', project: '/code/beta' }),
-    record('c', { tool: 'codex', where: 'cloud', title: 'CLOUDX', project: 'o/r', jump: { url: 'https://x.test/1' } }),
-    record('o', { title: 'ONOTHER', device: 'other', project: '/code/o' }), record('x', { title: 'GONE1', project: '/code/x' })] },
-  async (page, deck) => {
-    await deck.until(() => shows(deck, 'HID1') && shows(deck, 'GONE1'), 'first paint');
-    const holder = [...deck.images.keys()].find(c => deck.texts(c).includes('HID1'));
-    await deck.press(holder, 1000); // a real long-press: keyDown, then keyUp 1000 ms later
-    await deck.until(() => !shows(deck, 'HID1'), 'the long-press to hide HID1');
-    assert.deepEqual(deck.config().hidden, ['h']);
-    await page.reload();
+// The five controls of criterion 3, each tried with a first change, a second valid one and a reversal.
+const SEED = [
+  record('h', { title: 'HID1', state: 'blocked', project: '/code/hid' }),
+  record('a', { title: 'AAA', project: '/code/alpha' }), record('b', { title: 'BBB', project: '/code/beta' }),
+  record('c', { tool: 'codex', where: 'cloud', title: 'CLOUDX', project: 'o/r', jump: { url: 'https://x.test/1' } }),
+  record('o', { title: 'ONOTHER', device: 'other', project: '/code/o' }),
+  record('x', { title: 'GONE1', project: '/code/x' }), record('y', { title: 'GONE2', project: '/code/y' })];
+const control = (name, fn) => test(`control: ${name}`, () => withPage({ autoKeys: 8, sessions: SEED }, async (page, deck) => {
+  await deck.until(() => shows(deck, 'HID1') && shows(deck, 'GONE1'), 'first paint');
+  await fn(page, deck);
+}));
 
-    const pin = page.locator('#pins input').nth(1); // the second key
-    await pin.fill('/code/beta');
-    await pin.press('Enter');
-    await deck.until(() => deck.texts('k1').includes('BBB'), 'beta on the pinned key');
-    assert.ok(!['AAA', 'CLOUDX', 'ONOTHER', 'GONE1'].some(t => deck.texts('k1').includes(t)), 'only beta on it');
+control('a pin shows only its repo, re-pins to another repo, and clearing it frees the key', async (page, deck) => {
+  const pin = page.locator('#pins input').nth(1); // the second key
+  const only = (title, others) => deck.until(() => deck.texts('k1').includes(title) && !others.some(t => deck.texts('k1').includes(t)), `only ${title} on k1`);
+  await pin.fill('/code/beta'); await pin.press('Enter');
+  await only('BBB', ['AAA', 'CLOUDX', 'ONOTHER', 'GONE1']);
+  await pin.fill('/code/alpha'); await pin.press('Enter');
+  await only('AAA', ['BBB', 'CLOUDX', 'ONOTHER', 'GONE1']);
+  await pin.fill(''); await pin.press('Enter');
+  await deck.until(() => deck.config().pins.k1 === undefined && shows(deck, 'BBB'), 'the key to be free again');
+});
 
-    await page.locator('#sources label', { hasText: 'Codex, cloud' }).locator('input').uncheck();
-    await deck.until(() => !shows(deck, 'CLOUDX'), 'cloud Codex to leave');
-    assert.ok(shows(deck, 'AAA'));
+control('Codex cloud off removes cloud Codex, on brings it back, other sources stay', async (page, deck) => {
+  const box = page.locator('#sources label', { hasText: 'Codex, cloud' }).locator('input');
+  await box.uncheck();
+  await deck.until(() => !shows(deck, 'CLOUDX'), 'cloud Codex to leave');
+  assert.ok(shows(deck, 'AAA'));
+  await box.check();
+  await deck.until(() => shows(deck, 'CLOUDX'), 'cloud Codex to return');
+  await page.locator('#sources label', { hasText: 'Claude Code, this Mac' }).locator('input').uncheck();
+  await deck.until(() => !shows(deck, 'AAA') && shows(deck, 'CLOUDX'), 'only local Claude to leave');
+});
 
-    await page.locator('#sessions .row', { hasText: 'HID1' }).getByRole('button', { name: 'Unhide' }).click();
-    await deck.until(() => shows(deck, 'HID1'), 'HID1 to return');
+control('a session hidden by a real long-press is unhidden, and hidden again, from the page', async (page, deck) => {
+  const holder = [...deck.images.keys()].find(c => deck.texts(c).includes('HID1'));
+  await deck.press(holder, 1000); // a real long-press: keyDown, then keyUp 1000 ms later
+  await deck.until(() => !shows(deck, 'HID1'), 'the long-press to hide HID1');
+  assert.deepEqual(deck.config().hidden, ['h']);
+  await page.reload();
+  const row = page.locator('#sessions .row', { hasText: 'HID1' });
+  await row.getByRole('button', { name: 'Unhide' }).click();
+  await deck.until(() => shows(deck, 'HID1'), 'HID1 to return');
+  await row.getByRole('button', { name: 'Hide' }).click();
+  await deck.until(() => !shows(deck, 'HID1'), 'HID1 to be hidden again');
+});
 
-    await page.locator('#devices label', { hasText: 'other' }).locator('input').uncheck();
-    await deck.until(() => !shows(deck, 'ONOTHER'), 'the hidden device\'s session to leave');
-    assert.ok(shows(deck, 'AAA'));
+control('hiding a device removes its sessions, showing it brings them back', async (page, deck) => {
+  const box = page.locator('#devices label', { hasText: 'other' }).locator('input');
+  await box.uncheck();
+  await deck.until(() => !shows(deck, 'ONOTHER'), 'the device\'s session to leave');
+  assert.ok(shows(deck, 'AAA'));
+  await box.check();
+  await deck.until(() => shows(deck, 'ONOTHER'), 'the device\'s session to return');
+});
 
-    await page.locator('#sessions .row', { hasText: 'GONE1' }).getByRole('button', { name: 'Remove' }).click();
-    await deck.until(() => !shows(deck, 'GONE1'), 'GONE1 to leave');
-    assert.ok(!fs.existsSync(path.join(deck.deckDir, 'sessions', 'x.json')));
-  }));
+control('Remove deletes a session at once, one at a time', async (page, deck) => {
+  const remove = title => page.locator('#sessions .row', { hasText: title }).getByRole('button', { name: 'Remove' }).click();
+  await remove('GONE1');
+  await deck.until(() => !shows(deck, 'GONE1'), 'GONE1 to leave');
+  assert.ok(shows(deck, 'GONE2'));
+  assert.ok(!fs.existsSync(path.join(deck.deckDir, 'sessions', 'x.json')));
+  await remove('GONE2');
+  await deck.until(() => !shows(deck, 'GONE2'), 'GONE2 to leave');
+  assert.ok(shows(deck, 'AAA'));
+});
 
 test('at 360px wide the filled page has no horizontal scroll', () => {
   const long = 'Unbreakable'.repeat(8); // 88 characters with no place to break the line

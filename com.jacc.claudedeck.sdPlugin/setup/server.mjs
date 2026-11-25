@@ -48,7 +48,7 @@ export function serveSetup({ port = DEFAULT_PORT, keys }) {
     try {
       const body = await readBody(req);
       if (url === '/api/config') setConfig(body);
-      else if (/^[\w-]{1,100}$/.test(body?.id)) removeSession(body.id);
+      else if (typeof body?.id === 'string' && /^[\w-]{1,100}$/.test(body.id)) removeSession(body.id);
       else throw new Error('invalid session id');
       json(res, 200, { ok: true });
     } catch (e) {

@@ -40,7 +40,7 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 //   hidden: [session ids]            hiddenDevices: [device names]    off: ["tool:where"] sources turned off
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
-const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'string');
+const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
 const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap };
 
 export function readConfig() {
@@ -51,8 +51,9 @@ export function readConfig() {
 
 // Replaces the named fields. Throws, and writes nothing, on an unknown field or a wrong shape.
 export function setConfig(patch) {
-  const bad = Object.entries(patch ?? {}).filter(([k, v]) => !CONFIG_FIELDS[k]?.(v)).map(([k]) => k);
-  if (bad.length || !patch || typeof patch !== 'object') throw new Error(`invalid config fields: ${bad.join(', ') || 'not an object'}`);
+  if (!isMap(patch, true)) throw new Error('invalid config: not an object');
+  const bad = Object.entries(patch).filter(([k, v]) => !CONFIG_FIELDS[k]?.(v)).map(([k]) => k);
+  if (bad.length) throw new Error(`invalid config fields: ${bad.join(', ')}`);
   writeJson(CONFIG_FILE, { ...readConfig(), ...patch });
 }
 
