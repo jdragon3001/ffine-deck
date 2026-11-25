@@ -23,6 +23,8 @@ export function jumpTo(session) {
   if (inVSCodeFamily(host)) {
     askEditor({ kind: 'focus', id: session.id, ancestors: session.ancestors ?? [],
       tab: host.entrypoint === 'claude-vscode' });
+  } else if (host.entrypoint?.startsWith('claude-desktop')) {
+    open('-b', 'com.anthropic.claudefordesktop'); // the app has no link that selects one session
   } else if (host.bundle && /^[\w.-]+$/.test(host.bundle)) {
     open('-b', host.bundle); // the desktop app or a plain terminal: bring the app forward
   }
