@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "pretest": "[ -d node_modules/ws ] || npm install --silent",
+    "pretest": "[ -d node_modules/ws ] && [ -d node_modules/playwright-core ] || npm install --silent",
     "test": "node --test"
   },
   "dependencies": {
     "ws": "8.18.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.64.0"
   }
 }
