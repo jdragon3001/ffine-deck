@@ -1,7 +1,10 @@
 // Plugin entry: routes each deck event to the action that owns the key.
 import { connect } from './deck/connection.mjs';
 import { claudeKeys } from './sessions/keys.mjs';
-import { newSession } from './sessions/jump.mjs';
+import { newSession, openUrl } from './sessions/jump.mjs';
+import { serveSetup, DEFAULT_PORT } from './setup/server.mjs';
+
+const setupPort = Number(process.env.DECK_SETUP_PORT ?? DEFAULT_PORT);
 
 const settingsOf = new Map(); // context -> settings, for the "New Claude session" key
 
@@ -12,7 +15,11 @@ const actions = {
     didReceiveSettings: ({ context, payload }) => settingsOf.set(context, payload.settings ?? {}),
     keyUp: ({ context }) => newSession(settingsOf.get(context)?.mode ?? 'terminal'),
   },
+  'com.jacc.claudedeck.setup': {
+    keyUp: () => openUrl(`http://127.0.0.1:${setupPort}/`),
+  },
 };
 
 const deck = connect(msg => actions[msg.action]?.[msg.event]?.(msg));
 actions['com.jacc.claudedeck.session'] = claudeKeys(deck);
+serveSetup({ port: setupPort, keys: actions['com.jacc.claudedeck.session'].list });

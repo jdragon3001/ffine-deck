@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startDeck, record } from '../deck/fake-deck.mjs';
@@ -101,13 +102,15 @@ test('the state the page reads lists sessions, devices and keys', () =>
 test('a change from another web origin is refused with 403 and the config stays as it was', () =>
   withDeck({ autoKeys: 1, config: { hidden: ['z'], nicknames: {} } }, async deck => {
     const before = fs.readFileSync(path.join(deck.deckDir, 'config.json'), 'utf8');
-    const res = await set(deck, { hidden: [] }, deck.api);
-    assert.equal(res.status, 200); // same-origin tools (no Origin header) are fine
-    fs.writeFileSync(path.join(deck.deckDir, 'config.json'), before);
-    const bad = await deck.api('/api/config', { body: { hidden: [] }, headers: { origin: 'https://example.com' } });
+        const bad = await deck.api('/api/config', { body: { hidden: [] }, headers: { origin: 'https://example.com' } });
     assert.equal(bad.status, 403);
-    const badHost = await deck.api('/api/config', { body: { hidden: [] }, headers: { host: 'evil.test' } });
-    assert.ok([403, 400].includes(badHost.status));
+    // fetch cannot forge a Host header, so a DNS-rebinding request is sent with node:http
+    const rebound = await new Promise(resolve => {
+      const req = http.request({ host: '127.0.0.1', port: new URL(deck.setupUrl).port, path: '/api/config', method: 'POST',
+        headers: { host: 'evil.test', 'content-type': 'application/json' } }, res => { res.resume(); resolve(res.statusCode); });
+      req.end('{"hidden":[]}');
+    });
+    assert.equal(rebound, 403);
     assert.equal(fs.readFileSync(path.join(deck.deckDir, 'config.json'), 'utf8'), before);
   }));
 

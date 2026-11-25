@@ -35,6 +35,17 @@
       "UserTitleEnabled": true,
       "SupportedInMultiActions": true,
       "PropertyInspectorPath": "inspector/index.html"
+    },
+    {
+      "UUID": "com.jacc.claudedeck.setup",
+      "Name": "Deck setup",
+      "Tooltip": "Opens the deck setup page: nicknames, pins, sources, hidden sessions and devices.",
+      "Icon": "images/setup",
+      "States": [{ "Image": "images/setup" }],
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": true,
+      "SupportedInMultiActions": false,
+      "PropertyInspectorPath": "inspector/index.html"
     }
   ]
 }
