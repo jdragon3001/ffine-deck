@@ -2,11 +2,12 @@
 // Claude Code hook: records each session's state in ~/.claude/deck/sessions/<session_id>.json
 // for the deck plugin to read. Never fails or slows the session: any error exits 0 quietly.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { nextState, DECK_DIR } from './state.mjs';
+import { nextState } from './state.mjs';
+import { SESSIONS_DIR, writeSession, removeSession } from '../sessions/store.mjs';
 
-const SESSIONS_DIR = path.join(DECK_DIR, 'sessions');
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish']);
 
 // The process chain above this hook: the shell that ran it, then Claude, then whatever hosts
@@ -31,37 +32,31 @@ function main() {
   const state = nextState(input);
   if (!state) return;
 
-  const file = path.join(SESSIONS_DIR, `${id}.json`);
-  if (state === 'gone') return fs.rmSync(file, { force: true });
+  if (state === 'gone') return removeSession(id);
 
-  let session = {};
-  try { session = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  let old = {};
+  try { old = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, `${id}.json`), 'utf8')); } catch {}
   const now = Date.now();
-  if (!session.claudePid) {
+  let { pid, jump } = old;
+  if (!jump) {
     const chain = ancestors();
-    session.claudePid = chain.find(p => !SHELLS.has(p.comm))?.pid ?? null;
-    session.ancestors = chain.map(p => p.pid);
-  }
-  Object.assign(session, {
-    id,
-    cwd: process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd(),
-    state,
-    startedAt: session.startedAt ?? now,
-    updatedAt: now,
-    host: session.host ?? {
+    pid = chain.find(p => !SHELLS.has(p.comm))?.pid;
+    jump = {
       bundle: process.env.__CFBundleIdentifier ?? null,
       entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT ?? null,
       term: process.env.TERM_PROGRAM ?? null,
-    },
-  });
-  if (!session.title && input.hook_event_name === 'UserPromptSubmit' && input.prompt) {
-    session.title = input.prompt.replace(/\s+/g, ' ').trim().slice(0, 40);
+      ancestors: chain.map(p => p.pid),
+    };
   }
-
-  fs.mkdirSync(SESSIONS_DIR, { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(session));
-  fs.renameSync(tmp, file); // atomic, so the plugin never reads half a file
+  let title = old.title ?? '';
+  if (!title && input.hook_event_name === 'UserPromptSubmit' && input.prompt) {
+    title = input.prompt.replace(/\s+/g, ' ').trim().slice(0, 40);
+  }
+  writeSession({
+    id, tool: 'claude', where: 'local', device: os.hostname(),
+    project: process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd(),
+    title, state, startedAt: old.startedAt ?? now, updatedAt: now, jump, ...(pid ? { pid } : {}),
+  });
 }
 
 try { main(); } catch {}

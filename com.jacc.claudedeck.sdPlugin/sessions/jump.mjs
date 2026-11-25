@@ -1,11 +1,12 @@
-// Brings a person to a Claude session, or opens a new one, in whatever app hosts it.
+// Brings a person to a session, or opens a new one, in whatever app hosts it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { DECK_DIR } from './state.mjs';
+import { DECK_DIR } from './store.mjs';
 
 const VSCODE = 'com.microsoft.VSCode';
-const open = (...args) => execFile('/usr/bin/open', args, () => {});
+const OPENER = process.env.DECK_OPENER ?? '/usr/bin/open'; // tests swap in a stub
+const open = (...args) => execFile(OPENER, args, () => {});
 
 // Every VS Code window runs the companion extension, which watches this file; the window that
 // owns the session raises itself and shows the right terminal or Claude tab.
@@ -19,9 +20,11 @@ function askEditor(request) {
 const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
 
 export function jumpTo(session) {
-  const host = session.host ?? {};
-  if (inVSCodeFamily(host)) {
-    askEditor({ kind: 'focus', id: session.id, ancestors: session.ancestors ?? [],
+  const host = session.jump;
+  if (session.where === 'cloud') {
+    open(host.url);
+  } else if (inVSCodeFamily(host)) {
+    askEditor({ kind: 'focus', id: session.id, ancestors: host.ancestors ?? [],
       tab: host.entrypoint === 'claude-vscode' });
   } else if (host.entrypoint?.startsWith('claude-desktop')) {
     open('-b', 'com.anthropic.claudefordesktop'); // the app has no link that selects one session

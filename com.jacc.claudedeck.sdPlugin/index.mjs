@@ -1,7 +1,7 @@
 // Plugin entry: routes each deck event to the action that owns the key.
 import { connect } from './deck/connection.mjs';
-import { claudeKeys } from './claude-status/keys.mjs';
-import { newSession } from './claude-status/jump.mjs';
+import { claudeKeys } from './sessions/keys.mjs';
+import { newSession } from './sessions/jump.mjs';
 
 const settingsOf = new Map(); // context -> settings, for the "New Claude session" key
 

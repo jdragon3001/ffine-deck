@@ -1,0 +1,40 @@
+// Pure: the session record, the one shape every source writes and the deck reads.
+// A record is one JSON file, ~/.claude/deck/sessions/<id>.json, written only by store.writeSession.
+
+export const STATES = ['idle', 'working', 'blocked', 'done'];
+
+const isTime = v => Number.isFinite(v) && v > 0;
+const isText = v => typeof v === 'string';
+const isWord = v => isText(v) && v.trim() !== '';
+const oneOf = list => v => list.includes(v);
+
+// field -> [what it holds, whether a value is acceptable]
+export const FIELDS = {
+  id: ['unique per session, letters, digits, _ and - only (it names the file)', v => /^[\w-]{1,100}$/.test(v ?? '')],
+  tool: ['which agent runs it: claude | codex', oneOf(['claude', 'codex'])],
+  where: ['local (this machine) | cloud (hosted by the tool)', oneOf(['local', 'cloud'])],
+  device: ['the machine it runs on, or syncs from', isWord],
+  project: ['the repo: a folder path (local) or owner/name (cloud); the last part is the repo name', isWord],
+  title: ['what the session is about; may be empty until known', isText],
+  state: ['idle | working | blocked (needs a person) | done', oneOf(STATES)],
+  startedAt: ['when it began, in ms since 1970', isTime],
+  updatedAt: ['its last activity, in ms since 1970', isTime],
+  jump: ['where a key press goes: cloud needs { url } (https); local holds { bundle, entrypoint, term, ancestors }',
+    v => v !== null && typeof v === 'object' && !Array.isArray(v)],
+};
+// Also allowed, not required: pid (the local process, so the deck can drop a session whose process died).
+
+function isHttps(url) {
+  try { return new URL(url).protocol === 'https:'; } catch { return false; }
+}
+
+// The problems with `record`, as a list of messages; empty means it is valid.
+export function validate(record) {
+  const r = record ?? {};
+  const problems = Object.entries(FIELDS)
+    .filter(([name, [, ok]]) => !ok(r[name]))
+    .map(([name, [what]]) => `${name}: ${r[name] === undefined ? 'missing' : 'invalid'} (${what})`);
+  if (r.where === 'cloud' && !isHttps(r.jump?.url)) problems.push('jump.url: a cloud session needs an https link');
+  if (r.pid !== undefined && !Number.isInteger(r.pid)) problems.push('pid: must be an integer');
+  return problems;
+}
