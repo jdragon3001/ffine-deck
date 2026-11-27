@@ -16,8 +16,8 @@
   "Actions": [
     {
       "UUID": "com.jacc.claudedeck.session",
-      "Name": "Claude session",
-      "Tooltip": "Shows a Claude Code session's state; press to jump to it. Leave the folder empty to auto-fill.",
+      "Name": "Agent session",
+      "Tooltip": "Shows a Claude Code or Codex session's state; press to jump to it, hold to hide it. Leave the folder empty to auto-fill.",
       "Icon": "images/session",
       "States": [{ "Image": "images/session" }],
       "Controllers": ["Keypad"],
