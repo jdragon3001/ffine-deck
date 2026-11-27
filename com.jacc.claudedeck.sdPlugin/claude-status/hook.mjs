@@ -13,6 +13,20 @@ const TOOL = process.env.DECK_TOOL === 'codex' ? 'codex' : 'claude';
 const APP = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish']);
 
+// The repo a folder belongs to; a git worktree counts as its main repo. Reads .git directly
+// (a worktree's .git is a file: "gitdir: <repo>/.git/worktrees/<name>"), so no git process starts.
+function mainRepo(dir) {
+  for (let d = dir; d !== path.dirname(d); d = path.dirname(d)) {
+    const dotGit = path.join(d, '.git');
+    let stat;
+    try { stat = fs.statSync(dotGit); } catch { continue; }
+    if (stat.isDirectory()) return d;
+    const m = fs.readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+?)\/\.git\/worktrees\//m);
+    return m ? path.resolve(d, m[1]) : d;
+  }
+  return dir;
+}
+
 // The process chain above this hook: the shell that ran it, then Claude, then whatever hosts
 // Claude (a VS Code terminal shell, the extension host, the desktop app).
 function ancestors() {
@@ -60,7 +74,7 @@ function main() {
   }
   writeSession({
     id, tool: TOOL, where: 'local', device: os.hostname(),
-    project: process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd(),
+    project: old.project ?? mainRepo(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()),
     title, state, startedAt: old.startedAt ?? now, updatedAt: now, jump, ...(pid ? { pid } : {}),
   });
 }

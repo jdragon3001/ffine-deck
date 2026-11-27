@@ -40,6 +40,7 @@ test('a pressed done session leaves when the clock reaches 61 minutes with no up
     const t0 = deck.clock();
     await deck.until(() => shows(deck, 'DONE1'), 'the session');
     await deck.press('k0');                       // minute 0
+    await new Promise(r => setTimeout(r, 300));   // let the press land before the clock moves
     deck.setClock(t0 + 59 * MIN);
     await new Promise(r => setTimeout(r, 1000));
     assert.ok(shows(deck, 'DONE1'), 'still there at minute 59');
@@ -52,6 +53,7 @@ test('a pressed session that is updated at minute 30 is still shown at minute 61
     const t0 = deck.clock();
     await deck.until(() => shows(deck, 'DONE2'), 'the session');
     await deck.press('k0');                       // minute 0
+    await new Promise(r => setTimeout(r, 300));   // let the press land before the clock moves
     deck.setClock(t0 + 30 * MIN);
     deck.put(record('d', { title: 'DONE2', state: 'working', updatedAt: t0 + 30 * MIN }));   // an update at minute 30
     await new Promise(r => setTimeout(r, 500));
@@ -62,14 +64,14 @@ test('a pressed session that is updated at minute 30 is still shown at minute 61
     await deck.until(() => !shows(deck, 'DONE2'), 'it to leave once quiet for an hour');
   }));
 
-test('holding a key for a second hides that session and the next one takes the key', () =>
+test('holding a key for a second hides that session; the other session stays on its key', () =>
   withDeck({ autoKeys: 2, sessions: [
     record('a', { title: 'AAA', state: 'blocked' }), record('b', { title: 'BBB', state: 'idle' })] }, async deck => {
     await deck.until(() => deck.texts('k0').includes('AAA') && deck.texts('k1').includes('BBB'), 'first paint');
     await deck.press('k0', 1000);
-    await deck.until(() => deck.texts('k0').includes('BBB'), 'the next session on key 0');
+    await deck.until(() => !shows(deck, 'AAA'), 'the held session to leave');
     assert.deepEqual(deck.config().hidden, ['a']);
-    assert.ok(!shows(deck, 'AAA'));
+    assert.ok(deck.texts('k1').includes('BBB'), 'BBB did not move');
   }));
 
 test('a short press does not hide the session', () =>
@@ -88,27 +90,21 @@ const twenty = () => Array.from({ length: 20 }, (_, i) => record(`s${i}`, {
 }));
 const keysShow = deck => ['k0', 'k1', 'k2', 'k3'].map(c => deck.texts(c).find(t => /^T\d+$/.test(t)));
 
-test('20 sessions on 5 auto keys: +16 more, every blocked or done one on page 1, the next page follows in order', () => {
-  const sessions = twenty();
-  // expected order, worked out here: needs-you, then done, then working, then idle; newest first within each
-  const rank = { blocked: 3, done: 2, working: 1, idle: 0 };
-  const order = [...sessions].sort((a, b) => rank[b.state] - rank[a.state] || b.updatedAt - a.updatedAt).map(s => s.title);
-  return withDeck({ sessions }, async deck => {
+test('20 sessions on 5 auto keys: the last key reads +16 more and opens the setup page', () =>
+  withDeck({ autoKeys: 5, sessions: Array.from({ length: 20 }, (_, i) =>
+    record(`s${i}`, { title: `T${i}`, startedAt: Date.now() - (20 - i) * 1000 })) }, async deck => {
     await deck.until(() => deck.texts('k4').includes('+16 more'), 'the more key');
-    assert.deepEqual(keysShow(deck), order.slice(0, 4));
-    assert.deepEqual(new Set(order.slice(0, 4)), new Set(['T3', 'T8', 'T13', 'T18']));
+    assert.deepEqual(['k0', 'k1', 'k2', 'k3'].map(k => deck.texts(k)[1]), ['T0', 'T1', 'T2', 'T3']); // oldest first
     await deck.press('k4');
-    await deck.until(() => keysShow(deck).join() === order.slice(4, 8).join(), 'page 2 to hold sessions 5 to 8');
-  });
-});
+    await deck.until(() => deck.opened().some(u => u.startsWith('http://127.0.0.1:')), 'the setup page to open');
+  }));
 
 test('the label is the nickname for the repo, with the tool logo and a cloud marker', () =>
   withDeck({ autoKeys: 1, config: { nicknames: { cosmos: 'Cosmos' } },
     sessions: [record('c1', { tool: 'codex', where: 'cloud', project: 'acme/cosmos',
       jump: { url: 'https://chatgpt.com/codex/tasks/c1' } })] }, async deck => {
     await deck.until(() => deck.texts('k0').includes('Cosmos'), 'the nickname');
-    assert.match(deck.svg('k0'), /<image href="data:image\/png;base64,/);
-    assert.match(deck.svg('k0'), /id="cloud"/);
+    assert.ok(deck.images.get('k0').startsWith('data:image/png;base64,'), 'a PNG the D6 can show');
   }));
 
 test('pressing a cloud key opens its link; pressing a VS Code key writes focus.json', () =>

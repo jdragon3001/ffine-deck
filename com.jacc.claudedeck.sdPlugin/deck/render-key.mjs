@@ -1,9 +1,8 @@
 // Renders key faces from the live plugin to PNGs for a visual check: node deck/render-key.mjs <outdir>
-// k0 is a blocked local Claude key with no nickname (the repo name shows); k1 is a done cloud
-// Codex key in a repo nicknamed Cosmos.
+// k0 is a done cloud Codex key in a repo nicknamed Cosmos; k1 is a blocked local Claude key with no
+// nickname (the repo name shows). Sessions take keys oldest first.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startDeck, record } from './fake-deck.mjs';
 import { decodePng } from './png.mjs';
@@ -18,10 +17,9 @@ export async function renderKeys(out) {
   ] });
   const result = {};
   try {
-    for (const [name, key] of [['repo-name', 'k0'], ['nickname', 'k1']]) {
-      const svg = path.join(out, `${name}.svg`), png = path.join(out, `${name}.png`);
-      fs.writeFileSync(svg, deck.svg(key));
-      execFileSync('/opt/homebrew/bin/rsvg-convert', [svg, '-o', png]);
+    for (const [name, key] of [['nickname', 'k0'], ['repo-name', 'k1']]) {
+      const png = path.join(out, `${name}.png`);
+      fs.writeFileSync(png, deck.png(key)); // keys are PNGs already: what the D6 receives
       result[name] = { texts: deck.texts(key), png };
     }
   } finally { deck.stop(); }

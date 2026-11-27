@@ -1,17 +1,18 @@
 // The "Claude session" key: reads the session records and paints each key from the board rules.
 import os from 'node:os';
 import fs from 'node:fs';
-import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession } from './store.mjs';
+import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots } from './store.mjs';
 import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
 import { logoFor } from './logos.mjs';
 import { keyImage } from './key-image.mjs';
-import { jumpTo, openFolder } from './jump.mjs';
+import { jumpTo, openFolder, openUrl } from './jump.mjs';
 
 // The time the rules use. Tests set DECK_CLOCK to a file holding a time in ms to move the clock.
 function now() {
   try { return Number(fs.readFileSync(process.env.DECK_CLOCK, 'utf8')); } catch { return Date.now(); }
 }
 
+export const ROWS = 3; // the D6: 5 columns by 3 rows
 const LONG_PRESS_MS = 800; // a hold this long hides the session (the app sends a ~1s hold)
 
 function alive(pid) {
@@ -26,7 +27,8 @@ function loadSessions() {
 
 const expand = folder => folder.trim().replace(/^~(?=\/|$)/, os.homedir());
 
-export function claudeKeys(deck) {
+// `setupUrl` is where the "+N more" key sends the person.
+export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) {
   const keys = new Map();    // context -> { context, folder, row, column }
   const seen = {};           // session id -> time its key was last pressed
   const painted = new Map(); // context -> last image sent, to skip repaints
@@ -35,43 +37,59 @@ export function claudeKeys(deck) {
   let config = readConfig();
   let assigned = new Map();
   let more = null;
-  let page = 0;
+  let slots = readSlots(); // session id -> the auto key it holds, so sessions never move
   let blink = false;
 
   // A pin set on the setup page beats the folder in the key's own settings panel.
   const pinned = k => expand(config.pins[k.context] ?? k.folder);
 
-  // The face of every key in `placed`, from the board rules; touches no deck state.
+  // The face (PNG) and title of every key in `placed`, from the board rules; touches no deck state.
+  // Images are cached by what they show, since drawing a PNG costs a few milliseconds.
   function facesFor(placed) {
     const shown = visible(sessions, { now: now(), seen, ...config });
-    const result = layout(placed, shown, { seen, page });
+    const result = layout(placed, shown, { slots });
     const faces = new Map();
     for (const key of placed) {
-      const top = mostUrgent(result.assigned.get(key.context) ?? [], seen);
+      const list = result.assigned.get(key.context) ?? [];
+      const top = mostUrgent(list, seen);
       const state = top ? shownState(top, seen[top.id]) : 'empty';
-      faces.set(key.context, result.more?.context === key.context
-        ? keyImage({ state: 'more', title: `+${result.more.count} more` })
-        : top
-          ? keyImage({ state, title: top.title, label: label(top.project, config.nicknames),
-            logo: logoFor(top.tool, projectName(top.project), config.logos),
-            cloud: top.where === 'cloud', count: result.assigned.get(key.context).length, blink: state === 'working' && blink })
-          : keyImage({ state: key.folder ? 'idle' : 'empty',
-            logo: key.folder ? logoFor(null, projectName(key.folder), config.logos) : '',
-            label: key.folder ? label(key.folder, config.nicknames) : '' }));
+      if (result.more?.context === key.context) {
+        faces.set(key.context, { image: face({ state: 'more' }), title: `+${result.more.count} more` });
+      } else if (top) {
+        const name = label(top.project, config.nicknames) + (list.length > 1 ? ` ×${list.length}` : '');
+        faces.set(key.context, { image: face({ state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
+          logo: [top.tool, projectName(top.project)], description: top.title ?? '' }), title: name });
+      } else {
+        faces.set(key.context, key.folder
+          ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)] }), title: label(key.folder, config.nicknames) }
+          : { image: face({ state: 'empty' }), title: '' });
+      }
     }
     return { ...result, faces };
+  }
+
+  const drawn = new Map(); // what a face shows -> PNG data URL
+  function face({ logo, ...look }) {
+    const image = logo ? logoFor(logo[0], logo[1], config.logos) : null;
+    const key = JSON.stringify([look, logo, image ? config.logos?.[logo[1]] ?? logo[0] : null]);
+    if (!drawn.has(key)) {
+      if (drawn.size > 500) drawn.clear();
+      drawn.set(key, keyImage({ ...look, logo: image }));
+    }
+    return drawn.get(key);
   }
 
   const placedKeys = () => [...keys.values()].map(k => ({ ...k, folder: pinned(k) }));
 
   function paint() {
-    let faces;
-    ({ assigned, more, faces } = facesFor(placedKeys()));
-    for (const [context, image] of faces) {
-      if (painted.get(context) !== image) {
-        painted.set(context, image);
-        deck.setImage(context, image);
-      }
+    let faces, next;
+    ({ assigned, more, faces, slots: next } = facesFor(placedKeys()));
+    if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
+    for (const [context, { image, title }] of faces) {
+      const last = painted.get(context);
+      if (last?.image !== image) deck.setImage(context, image);
+      if (last?.title !== title) deck.setTitle(context, title);
+      painted.set(context, { image, title });
     }
   }
 
@@ -81,7 +99,7 @@ export function claudeKeys(deck) {
     const placed = real ? placedKeys() : Array.from({ length: 15 }, (_, i) =>
       ({ context: `preview-${i}`, row: Math.floor(i / 5), column: i % 5, folder: '' }));
     const { faces } = facesFor(placed);
-    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, image: faces.get(k.context) })) };
+    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, ...faces.get(k.context) })) };
   }
 
   function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }
@@ -98,11 +116,10 @@ export function claudeKeys(deck) {
     keys.set(context, {
       context,
       folder: payload.settings?.folder ?? '',
-      row: payload.coordinates?.row ?? 0,
+      row: ROWS - 1 - (payload.coordinates?.row ?? ROWS - 1), // the app counts rows from the bottom
       column: payload.coordinates?.column ?? 0,
     });
     painted.delete(context);
-    deck.setTitle(context, ''); // the image carries the text
     refresh();
   };
 
@@ -116,7 +133,7 @@ export function claudeKeys(deck) {
     keyUp: ({ context }) => {
       const held = Date.now() - (downAt.get(context) ?? Date.now());
       downAt.delete(context);
-      if (more?.context === context) { page++; return paint(); }
+      if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
       else if (top) { seen[top.id] = now(); paint(); jumpTo(top); }

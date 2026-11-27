@@ -7,6 +7,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { pngDescription } from '../sessions/png.mjs';
 
 const INDEX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.mjs');
 const SESSION = 'com.jacc.claudedeck.session';
@@ -30,6 +31,7 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys, def
   fs.writeFileSync(opener, `#!/bin/sh\necho "$@" >> "${opened}"\n`, { mode: 0o755 });
 
   const images = new Map();
+  const titles = new Map();
   const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   const layout = keys ?? Array.from({ length: autoKeys }, (_, i) => ({ context: `k${i}`, row: 0, column: i, settings: {} }));
   wss.on('connection', ws => {
@@ -38,10 +40,11 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys, def
       if (m.event === 'registerPlugin') {
         for (const k of layout) {
           ws.send(JSON.stringify({ event: 'willAppear', action: k.action ?? SESSION, context: k.context,
-            payload: { coordinates: { row: k.row, column: k.column }, settings: k.settings ?? {} } }));
+            payload: { coordinates: { row: 2 - k.row, column: k.column }, settings: k.settings ?? {} } })); // the app counts rows from the bottom
         }
       }
       if (m.event === 'setImage') images.set(m.context, m.payload.image);
+      if (m.event === 'setTitle') titles.set(m.context, m.payload.title);
     });
   });
   await new Promise(r => wss.on('listening', r));
@@ -54,7 +57,7 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys, def
   const send = (event, context) => [...wss.clients].forEach(ws =>
     ws.send(JSON.stringify({ event, action: actionOf.get(context) ?? SESSION, context, payload: {} })));
   const deck = {
-    home, deckDir, put, images, pid: child.pid,
+    home, deckDir, put, images, titles, pid: child.pid,
     setupUrl: `http://127.0.0.1:${setupPort}/`,
     // a request to the setup page's server; the body, when given, is sent as JSON
     async api(path, { body, headers = {} } = {}) {
@@ -65,9 +68,10 @@ export async function startDeck({ sessions = [], config, autoKeys = 5, keys, def
     // moves the plugin's clock (ms since 1970)
     setClock: ms => fs.writeFileSync(clockFile, String(ms)),
     clock: () => Number(fs.readFileSync(clockFile, 'utf8')),
-    svg: context => Buffer.from((images.get(context) ?? ',').split(',')[1], 'base64').toString(),
-    // every text the key's image draws, in order
-    texts: context => [...deck.svg(context).matchAll(/<(?:text|desc)[^>]*>([^<]*)<\/(?:text|desc)>/g)].map(m => m[1]),
+    png: context => Buffer.from((images.get(context) ?? ',').split(',')[1], 'base64'),
+    // the key's title (what the app draws under the image), then the session title hidden in its PNG
+    texts: context => [titles.get(context) ?? '', ...(images.get(context) ? [pngDescription(deck.png(context))] : [])]
+      .flatMap(t => t.split(/ ×\d+$/).filter(Boolean)),
     async press(context, ms = 100) { send('keyDown', context); await sleep(ms); send('keyUp', context); },
     async until(check, what = 'condition') {
       for (let i = 0; i < 100; i++) { if (await check()) return; await sleep(30); }

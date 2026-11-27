@@ -11,10 +11,13 @@ test('a session with no activity for over 24 hours leaves; 23 hours stays', () =
   assert.deepEqual(out.map(x => x.id), ['new']);
 });
 
-test('a pressed session leaves after 1 hour of no activity, an unpressed one stays', () => {
-  const list = [s('a', 'done', 61 / 60), s('b', 'done', 61 / 60), s('c', 'done', 31 / 60)];
-  const out = visible(list, { now, seen: { a: now, c: now } });
+test('a pressed session leaves 1 hour after the press or its last activity, whichever is later', () => {
+  const list = [s('a', 'done', 3), s('b', 'done', 3), s('c', 'done', 3)];
+  const HOUR = 3600e3;
+  // a was pressed 61 minutes ago, c just now: pressing an old session never makes it vanish at once
+  const out = visible(list, { now, seen: { a: now - 61 * 60e3, c: now } });
   assert.deepEqual(out.map(x => x.id), ['b', 'c']);
+  assert.deepEqual(visible([s('d', 'done', 0.5)], { now, seen: { d: now - 2 * HOUR } }).map(x => x.id), ['d']);
 });
 
 test('hidden ids never show', () => {
@@ -30,20 +33,29 @@ const autoKeys = n => Array.from({ length: n }, (_, i) => ({ context: 'k' + i, f
 const twenty = () => Array.from({ length: 20 }, (_, i) =>
   s('s' + i, ['idle', 'working', 'blocked', 'done'][i % 4], i / 10));
 
-test('20 sessions on 5 auto keys: 4 sessions and a "+16 more" key, urgent ones first', () => {
-  const { assigned, more } = layout(autoKeys(5), twenty());
+test('20 sessions on 5 auto keys: 4 sessions and a "+16 more" key, oldest first', () => {
+  const list = twenty();
+  const { assigned, more } = layout(autoKeys(5), list);
   assert.deepEqual(more, { context: 'k4', count: 16 });
   assert.deepEqual(assigned.get('k4'), []);
-  const first = ['k0', 'k1', 'k2', 'k3'].map(k => assigned.get(k)[0]);
-  assert.ok(first.every(x => x.state === 'blocked' || x.state === 'done'));
+  const oldest = [...list].sort((a, b) => a.startedAt - b.startedAt).slice(0, 4).map(x => x.id);
+  assert.deepEqual(['k0', 'k1', 'k2', 'k3'].map(k => assigned.get(k)[0].id), oldest);
 });
 
-test('paging moves to the next sessions and wraps around', () => {
+test('a session keeps its key while others come, go or change state; a new one takes the first free key', () => {
   const keys = autoKeys(5);
-  const ids = page => ['k0', 'k1', 'k2', 'k3'].map(k => layout(keys, twenty(), { page }).assigned.get(k)[0]?.id);
-  const p0 = ids(0), p1 = ids(1);
-  assert.equal(new Set([...p0, ...p1]).size, 8);
-  assert.deepEqual(ids(5), p0);
+  const list = twenty().slice(0, 3);
+  const first = layout(keys, list);
+  const keyOf = (r, id) => [...r.assigned].find(([, ss]) => ss.some(x => x.id === id))?.[0];
+  const [a, b, c] = list.map(x => x.id);
+  // a leaves and c becomes urgent: b and c stay exactly where they were
+  const urgent = list.slice(1).map(x => (x.id === c ? { ...x, state: 'blocked' } : x));
+  const second = layout(keys, urgent, { slots: first.slots });
+  assert.equal(keyOf(second, b), keyOf(first, b));
+  assert.equal(keyOf(second, c), keyOf(first, c));
+  // a newcomer fills the freed first key, top-left first
+  const third = layout(keys, [...urgent, { ...list[0], id: 'new', startedAt: Date.now() }], { slots: second.slots });
+  assert.equal(keyOf(third, 'new'), keyOf(first, a));
 });
 
 test('when sessions fit, every auto key shows one and there is no more key', () => {

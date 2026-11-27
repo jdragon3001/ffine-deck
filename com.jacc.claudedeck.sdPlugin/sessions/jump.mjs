@@ -40,7 +40,10 @@ export function openFolder(folder) {
 }
 
 // `mode` is 'terminal' (run `claude` in a new VS Code terminal) or 'tab' (the extension's tab).
-export function newSession(mode) {
+// `mode`: 'app' (a new Claude Code session in the Claude app), 'tab' (the VS Code extension's tab),
+// or 'terminal' (run `claude` in a new VS Code terminal).
+export function newSession(mode = 'app') {
+  if (mode === 'app') return open('claude://code/new');
   if (mode === 'tab') return open('vscode://anthropic.claude-code/open');
   open('-b', VSCODE);
   setTimeout(() => askEditor({ kind: 'new-terminal' }), 400); // let VS Code take focus first

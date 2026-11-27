@@ -1,9 +1,10 @@
-// Key logos as data URLs: each tool's default (taken from the app installed on this Mac), or a
+// Key logos as decoded images: each tool's default (taken from the app installed on this Mac), or a
 // repo's own logo uploaded on the setup page. All live in ~/.claude/deck/logos/ as 128px PNGs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DECK_DIR } from './store.mjs';
+import { decodePng } from './png.mjs';
 
 export const LOGO_DIR = path.join(DECK_DIR, 'logos');
 
@@ -21,16 +22,16 @@ export function toPng(source, dest) {
   if (!fs.existsSync(dest)) throw new Error('not an image');
 }
 
-const cache = new Map(); // file -> { mtime, url }
-function dataUrl(file) {
+const cache = new Map(); // file -> { mtime, image }
+function load(file) {
   try {
     const { mtimeMs } = fs.statSync(file);
     const hit = cache.get(file);
-    if (hit?.mtime === mtimeMs) return hit.url;
-    const url = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
-    cache.set(file, { mtime: mtimeMs, url });
-    return url;
-  } catch { return ''; }
+    if (hit?.mtime === mtimeMs) return hit.image;
+    const image = decodePng(fs.readFileSync(file));
+    cache.set(file, { mtime: mtimeMs, image });
+    return image;
+  } catch { return null; }
 }
 
 function defaultLogo(tool) {
@@ -39,15 +40,15 @@ function defaultLogo(tool) {
     const source = (DEFAULT_SOURCES[tool] ?? []).find(f => fs.existsSync(f));
     try { if (source) toPng(source, file); } catch {}
   }
-  return dataUrl(file);
+  return load(file);
 }
 
 // The repo's own logo when one was uploaded, else the tool's.
 export function logoFor(tool, repo, logos = {}) {
   const own = logos[repo];
   if (own && /^[\w.-]+\.png$/.test(own)) {
-    const url = dataUrl(path.join(LOGO_DIR, own));
-    if (url) return url;
+    const image = load(path.join(LOGO_DIR, own));
+    if (image) return image;
   }
-  return tool ? defaultLogo(tool) : '';
+  return tool ? defaultLogo(tool) : null;
 }

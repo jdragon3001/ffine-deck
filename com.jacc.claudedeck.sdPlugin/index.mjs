@@ -1,28 +1,58 @@
 // Plugin entry: routes each deck event to the action that owns the key.
 import { connect } from './deck/connection.mjs';
-import { claudeKeys } from './sessions/keys.mjs';
+import { claudeKeys, ROWS } from './sessions/keys.mjs';
 import { newSession, openUrl } from './sessions/jump.mjs';
+import { readConfig } from './sessions/store.mjs';
+import { keyImage } from './sessions/key-image.mjs';
+import { logoFor } from './sessions/logos.mjs';
 import { startSources } from './sessions/cloud/sources.mjs';
 import { serveSetup, DEFAULT_PORT } from './setup/server.mjs';
 
 const setupPort = Number(process.env.DECK_SETUP_PORT ?? DEFAULT_PORT);
+const setupUrl = `http://127.0.0.1:${setupPort}/`;
+const LONG_PRESS_MS = 800;
 
-const settingsOf = new Map(); // context -> settings, for the "New Claude session" key
+// The "New session" key: a press starts a session (the setup page picks where), a hold opens the setup page.
+const newKeys = new Map(); // context -> { row, column }, rows counted from the top
+const downAt = new Map();
+let newFace = null;
+const newLook = () => (newFace ??= keyImage({ state: 'new', logo: logoFor('claude'), plus: true }));
 
 const actions = {
   'com.jacc.claudedeck.session': null, // filled below, once the connection exists
   'com.jacc.claudedeck.new': {
-    willAppear: ({ context, payload }) => settingsOf.set(context, payload.settings ?? {}),
-    didReceiveSettings: ({ context, payload }) => settingsOf.set(context, payload.settings ?? {}),
-    keyUp: ({ context }) => newSession(settingsOf.get(context)?.mode ?? 'terminal'),
+    willAppear: ({ context, payload }) => {
+      newKeys.set(context, { row: ROWS - 1 - (payload.coordinates?.row ?? ROWS - 1), column: payload.coordinates?.column ?? 0 });
+      deck.setImage(context, newLook());
+      deck.setTitle(context, 'New');
+    },
+    willDisappear: ({ context }) => newKeys.delete(context),
+    keyDown: ({ context }) => downAt.set(context, Date.now()),
+    keyUp: ({ context }) => {
+      const held = Date.now() - (downAt.get(context) ?? Date.now());
+      downAt.delete(context);
+      if (held >= LONG_PRESS_MS) openUrl(setupUrl);
+      else newSession(readConfig().newMode);
+    },
   },
   'com.jacc.claudedeck.setup': {
-    keyUp: () => openUrl(`http://127.0.0.1:${setupPort}/`),
+    keyUp: () => openUrl(setupUrl),
   },
 };
 
 const deck = connect(msg => actions[msg.action]?.[msg.event]?.(msg));
-actions['com.jacc.claudedeck.session'] = claudeKeys(deck);
-serveSetup({ port: setupPort, keys: actions['com.jacc.claudedeck.session'].list, preview: actions['com.jacc.claudedeck.session'].preview });
+const sessionKeys = claudeKeys(deck, { setupUrl });
+actions['com.jacc.claudedeck.session'] = sessionKeys;
+
+// The setup page's picture of the deck: the session keys plus the New session key.
+function preview() {
+  const p = sessionKeys.preview();
+  const extra = p.real ? [...newKeys.values()] : [{ row: ROWS - 1, column: 4 }];
+  const taken = new Set(extra.map(k => `${k.row},${k.column}`));
+  return { real: p.real, keys: [...p.keys.filter(k => !taken.has(`${k.row},${k.column}`)),
+    ...extra.map(k => ({ ...k, image: newLook(), title: 'New' }))] };
+}
+
+serveSetup({ port: setupPort, keys: sessionKeys.list, preview });
 // DECK_SOURCES (JSON) overrides the source options in tests: { claudeBase, token, codexBin }.
 startSources(JSON.parse(process.env.DECK_SOURCES ?? '{}')); // cloud Claude and Codex sessions, polled into the same session store

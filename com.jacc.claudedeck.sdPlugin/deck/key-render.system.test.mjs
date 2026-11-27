@@ -42,13 +42,8 @@ test('each key is painted in its state colour', () => {
   assert.equal(hex(repo.at(72, 12)), '#3a0b10'); // blocked
 });
 
-test('the label sits along the bottom, centred and unclipped', () => {
-  for (const img of [nick, repo]) {
-    const b = ink(img, [20, 108, 124, 136]);
-    assert.ok(b, 'ink in the bottom band');
-    assert.ok(b.y1 <= 134 && b.x0 > 20 && b.x1 < 123, JSON.stringify(b));
-    assert.ok(Math.abs((b.x0 + b.x1) / 2 - 72) <= 6, 'centred');
-  }
+test('the bottom band stays clear for the title the app draws there', () => {
+  for (const img of [nick, repo]) assert.equal(ink(img, [24, 104, 120, 134]), null);
 });
 
 test('the logo fills the middle, with a clear gap above the label', () => {

@@ -2,7 +2,7 @@
 
 const HOUR = 3600e3;
 export const QUIET_LIMIT = 24 * HOUR;   // any session leaves after this long with no activity
-export const PRESSED_LIMIT = HOUR;      // a pressed session leaves after this long with no activity
+export const PRESSED_LIMIT = HOUR;      // a pressed session leaves this long after the press or its last activity, whichever is later
 
 // A finished session counts as done until someone presses its key after it finished.
 export function shownState(session, seenAt = 0) {
@@ -23,38 +23,44 @@ export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(
 export function visible(sessions, { now, seen = {}, hidden = [], hiddenDevices = [], off = [] }) {
   return sessions.filter(s => {
     const quiet = now - s.updatedAt;
-    return !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && quiet > PRESSED_LIMIT);
+    return !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
   });
 }
 
-export const projectName = project => project.split('/').filter(Boolean).pop() || project;
+// A worktree the harness made inside a repo (repo/.claude/worktrees/<step>) counts as that repo.
+export const repoRoot = project => project.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '');
+export const projectName = project => repoRoot(project).split('/').filter(Boolean).pop() || project;
 
 // The bottom label of a key: the repo's nickname, else the repo name.
 export const label = (project, nicknames = {}) => nicknames[projectName(project)] ?? projectName(project);
 
 function inFolder(session, folder) {
-  const f = folder.replace(/\/+$/, '');
-  return session.project === f || session.project.startsWith(f + '/');
+  const f = folder.replace(/\/+$/, ''), p = repoRoot(session.project);
+  return p === f || p.startsWith(f + '/');
 }
 
-// Pinned keys (with a folder) own the sessions inside it. Auto keys take the rest in urgency
-// order, row by row. When they don't all fit, the last auto key becomes a "more" key and the
-// others show `page` of the rest. Returns { assigned: Map(context -> session[]), more: {context, count} | null }.
-export function layout(keys, sessions, { seen = {}, page = 0 } = {}) {
+// Pinned keys (with a folder) own the sessions inside it. Every other session keeps the auto key it
+// had (`slots`: session id -> key context), so a session never moves while it is on the deck; a new
+// session takes the first free auto key, row by row from the top-left, oldest first. When sessions
+// outnumber the free keys, the last free key becomes a "+N more" key.
+// Returns { assigned: Map(context -> session[]), more: {context, count} | null, slots }.
+export function layout(keys, sessions, { slots = {} } = {}) {
   const assigned = new Map(keys.map(k => [k.context, []]));
   const pinned = keys.filter(k => k.folder);
-  const loose = [];
-  for (const s of sessions) {
-    const owner = pinned.find(k => inFolder(s, k.folder));
-    if (owner) assigned.get(owner.context).push(s);
-    else loose.push(s);
-  }
-  loose.sort(byUrgency(seen));
   const auto = keys.filter(k => !k.folder).sort((a, b) => a.row - b.row || a.column - b.column);
-  const paged = auto.length > 1 && loose.length > auto.length;
-  const perPage = paged ? auto.length - 1 : auto.length;
-  const start = (page % Math.ceil(loose.length / perPage || 1)) * perPage;
-  auto.slice(0, perPage).forEach((k, i) => { if (loose[start + i]) assigned.get(k.context).push(loose[start + i]); });
-  const more = paged ? { context: auto[auto.length - 1].context, count: loose.length - perPage } : null;
-  return { assigned, more };
+  const autoSet = new Set(auto.map(k => k.context));
+  const next = {}, waiting = [];
+  for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
+    const owner = pinned.find(k => inFolder(s, k.folder));
+    if (owner) { assigned.get(owner.context).push(s); continue; }
+    const kept = slots[s.id];
+    if (autoSet.has(kept) && !assigned.get(kept).length) { assigned.get(kept).push(s); next[s.id] = kept; }
+    else waiting.push(s);
+  }
+  const free = auto.filter(k => !assigned.get(k.context).length);
+  const overflow = waiting.length > free.length;
+  const room = overflow ? free.slice(0, -1) : free;
+  room.forEach((k, i) => { if (waiting[i]) { assigned.get(k.context).push(waiting[i]); next[waiting[i].id] = k.context; } });
+  const more = overflow && free.length ? { context: free[free.length - 1].context, count: waiting.length - room.length } : null;
+  return { assigned, more, slots: next };
 }

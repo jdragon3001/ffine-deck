@@ -1,44 +1,63 @@
-// Pure: draws one key face as an SVG data URL. The face is a logo, a state colour and the
-// repo's nickname; the session's title rides along only as an invisible <desc>.
+// Pure: draws one key face as a 144px PNG data URL: a state colour, the tool's or repo's logo,
+// a working dot, a needs-you border and a cloud mark. The repo name is the key's title, which the
+// fifine app draws itself, because the D6 shows only plain images (no SVG text or embedded images).
+import { encodePng } from './png.mjs';
 
+const SIZE = 144;
 const LOOK = {
-  empty:   { bg: '#0e0e11', fg: '#3a3a40', dot: null,      logo: 0 },
-  idle:    { bg: '#17171b', fg: '#9a9aa3', dot: null,      logo: 0.45 },
-  working: { bg: '#17171b', fg: '#ffffff', dot: '#2fd36b', logo: 1 },
-  blocked: { bg: '#3a0b10', fg: '#ffffff', dot: '#ff3b47', logo: 1 },
-  done:    { bg: '#1f9d4f', fg: '#ffffff', dot: null,      logo: 1 },
-  more:    { bg: '#17171b', fg: '#ffffff', dot: null,      logo: 0 },
+  empty:   { bg: [14, 14, 17],  logo: 0 },
+  idle:    { bg: [23, 23, 27],  logo: 0.4 },
+  working: { bg: [23, 23, 27],  logo: 1, dot: [47, 211, 107] },
+  blocked: { bg: [58, 11, 16],  logo: 1, dot: [255, 59, 71], border: [255, 59, 71] },
+  done:    { bg: [31, 157, 79], logo: 1 },
+  more:    { bg: [23, 23, 27],  logo: 0 },
+  new:     { bg: [23, 23, 27],  logo: 1 },
 };
-const FONT = 'font-family="-apple-system, Helvetica, Arial, sans-serif"';
+const LOGO = { x: 38, y: 16, size: 68 }; // above the title band along the bottom
 
-const escape = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-const text = (y, size, fg, body, extra = '') =>
-  `<text x="72" y="${y}" text-anchor="middle" ${FONT} font-size="${size}" fill="${fg}" ${extra}>${escape(body)}</text>`;
+// Coverage (0..1) of pixel (x, y) by a rounded rectangle, with a 1px soft edge.
+function inRoundRect(x, y, x0, y0, x1, y1, r) {
+  const cx = Math.min(Math.max(x + 0.5, x0 + r), x1 - r), cy = Math.min(Math.max(y + 0.5, y0 + r), y1 - r);
+  return Math.min(1, Math.max(0, r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy)));
+}
+const inCircle = (x, y, cx, cy, r) => Math.min(1, Math.max(0, r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy)));
+const inCloud = (x, y) => Math.max(inCircle(x, y, 17, 22, 5), inCircle(x, y, 25, 18, 7), inCircle(x, y, 33, 22, 5),
+  x >= 17 && x < 33 && y >= 22 && y < 27 ? 1 : 0);
 
-// `logo` is an image data URL (the tool's or the repo's own), `label` the repo nickname,
-// `cloud` adds a small cloud mark, `count` > 1 a badge, `blink` dims the working dot.
-// `title` is never drawn; the 'more' key draws it as its only text.
-export function keyImage({ state = 'empty', logo = '', label = '', title = '', cloud = false, count = 0, blink = false } = {}) {
+// `logo` is a decoded PNG ({ width, height, at }), drawn scaled into a rounded square.
+// `description` is stored hidden in the PNG (the session's title, for tests and screen readers); it is never drawn.
+export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '' } = {}) {
   const look = LOOK[state] ?? LOOK.empty;
-  const parts = [`<rect width="144" height="144" rx="20" fill="${look.bg}"/>`];
-  if (state === 'more') {
-    parts.push(text(82, 26, look.fg, title, 'font-weight="700"'));
-  } else {
-    if (logo && look.logo) {
-      parts.push(`<clipPath id="lc"><rect x="36" y="22" width="72" height="72" rx="16"/></clipPath>`,
-        `<image href="${escape(logo)}" x="36" y="22" width="72" height="72" clip-path="url(#lc)" opacity="${look.logo}" preserveAspectRatio="xMidYMid slice"/>`);
+  const px = Buffer.alloc(SIZE * SIZE * 4);
+  const blend = (i, [r, g, b], a) => {
+    if (a <= 0) return;
+    px[i] = px[i] * (1 - a) + r * a; px[i + 1] = px[i + 1] * (1 - a) + g * a; px[i + 2] = px[i + 2] * (1 - a) + b * a;
+  };
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const i = (y * SIZE + x) * 4;
+      const bg = inRoundRect(x, y, 0, 0, SIZE, SIZE, 20);
+      px[i + 3] = Math.round(bg * 255);
+      blend(i, look.bg, 1);
+      if (logo && look.logo) {
+        const lx = x - LOGO.x, ly = y - LOGO.y;
+        const shape = inRoundRect(x, y, LOGO.x, LOGO.y, LOGO.x + LOGO.size, LOGO.y + LOGO.size, 15);
+        if (shape > 0 && lx >= 0 && ly >= 0 && lx < LOGO.size && ly < LOGO.size) {
+          const p = logo.at(Math.floor(lx * logo.width / LOGO.size), Math.floor(ly * logo.height / LOGO.size));
+          blend(i, p, (p[3] / 255) * shape * look.logo);
+        }
+      }
+      if (plus) {
+        const d = inCircle(x, y, LOGO.x + LOGO.size - 6, LOGO.y + LOGO.size - 6, 17);
+        blend(i, [47, 211, 107], d);
+        const bar = (Math.abs(x + 0.5 - (LOGO.x + LOGO.size - 6)) < 2.5 && Math.abs(y + 0.5 - (LOGO.y + LOGO.size - 6)) < 9)
+          || (Math.abs(y + 0.5 - (LOGO.y + LOGO.size - 6)) < 2.5 && Math.abs(x + 0.5 - (LOGO.x + LOGO.size - 6)) < 9);
+        if (bar) blend(i, [255, 255, 255], 1);
+      }
+      if (look.border) blend(i, look.border, bg - inRoundRect(x, y, 6, 6, SIZE - 6, SIZE - 6, 15));
+      if (look.dot) blend(i, look.dot, inCircle(x, y, 124, 20, 9) * (blink ? 0.3 : 1));
+      if (cloud) blend(i, [255, 255, 255], inCloud(x, y) * 0.75);
     }
-    if (state === 'blocked') parts.push(`<rect x="3" y="3" width="138" height="138" rx="18" fill="none" stroke="#ff3b47" stroke-width="6"/>`);
-    if (look.dot) parts.push(`<circle cx="124" cy="20" r="9" fill="${look.dot}" opacity="${blink ? 0.3 : 1}"/>`);
-    if (cloud) {
-      parts.push(`<g id="cloud" fill="${look.fg}" opacity="0.7"><circle cx="17" cy="21" r="5"/><circle cx="25" cy="17" r="7"/>`
-        + `<circle cx="33" cy="21" r="5"/><rect x="17" y="21" width="16" height="5"/></g>`);
-    }
-    if (count > 1) parts.push(`<text x="20" y="${cloud ? 46 : 26}" ${FONT} font-size="14" font-weight="700" fill="${look.fg}" opacity="0.8">×${count}</text>`);
-    if (label) parts.push(text(124, 17, look.fg, cut(label, 13), 'font-weight="600" opacity="0.9"'));
   }
-  const desc = title && state !== 'more' ? `<desc>${escape(title)}</desc>` : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">${desc}${parts.join('')}</svg>`;
-  return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  return 'data:image/png;base64,' + encodePng(SIZE, SIZE, px, description).toString('base64');
 }
