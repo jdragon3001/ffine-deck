@@ -2,6 +2,7 @@
 // dashboard made a New key starts something instead.
 import os from 'node:os';
 import fs from 'node:fs';
+import path from 'node:path';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
 import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
 import { logoFor } from './logos.mjs';
@@ -157,8 +158,24 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       ids: (on.get(k.context) ?? []).map(x => x.id), launcher: launcherOf(k.context) })) };
   }
 
+  // What you are looking at in VS Code (the companion writes looking.json while a window has focus): a
+  // finished session whose terminal (or Claude chat panel) is in front of you counts as seen, as if pressed.
+  function lookedAt() {
+    let look;
+    try { look = JSON.parse(fs.readFileSync(path.join(DECK_DIR, 'looking.json'), 'utf8')); } catch { return; }
+    let changed = false;
+    for (const s of sessions) {
+      if (s.where !== 'local' || s.state !== 'done' || !(look.at >= s.updatedAt) || seen[s.id] >= s.updatedAt) continue;
+      const line = s.jump?.ancestors ?? [];
+      const mine = (look.terminal && line.includes(look.terminal)) || (look.host && s.jump?.entrypoint === 'claude-vscode' && line.includes(look.host));
+      if (mine) { seen[s.id] = look.at; changed = true; }
+    }
+    if (changed) try { writeSeen(seen); } catch {}
+  }
+
   function refresh() {
     sessions = loadSessions(); config = readConfig();
+    lookedAt();
     if (pet.kind !== petKind()) pet = createPet(petKind());
     paint();
     // The pet goes to look at a key whose session just arrived, finished or needs you.

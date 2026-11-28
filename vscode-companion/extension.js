@@ -9,6 +9,23 @@ const { execFile } = require('child_process');
 
 const DECK_DIR = path.join(os.homedir(), '.claude', 'deck');
 const REQUEST = path.join(DECK_DIR, 'focus.json');
+const LOOKING = path.join(DECK_DIR, 'looking.json');
+
+// While this window has focus, tell the deck what is in front of you: the active terminal's shell
+// (its process id) and, if a Claude chat panel is the active tab, this window's extension host. A session
+// that finished while you were looking at it, or that you look at later, then counts as seen on the deck,
+// as if you had pressed its key.
+async function reportLooking() {
+  if (!vscode.window.state.focused) return;
+  try {
+    const terminal = vscode.window.activeTerminal ? await vscode.window.activeTerminal.processId : null;
+    const tab = vscode.window.tabGroups?.activeTabGroup?.activeTab;
+    const viewType = String(tab?.input?.viewType ?? '');
+    const claudeTab = /claude/i.test(viewType) || /claude/i.test(tab?.label ?? '');
+    fs.writeFileSync(`${LOOKING}.tmp`, JSON.stringify({ terminal: terminal ?? null, host: claudeTab ? process.pid : null, at: Date.now() }));
+    fs.renameSync(`${LOOKING}.tmp`, LOOKING);
+  } catch {}
+}
 
 // Brings this one window to the front. Activating VS Code as a whole (e.g. re-opening the folder) also
 // brings forward whichever VS Code window was active last, so instead this window is raised within VS
@@ -93,6 +110,11 @@ function activate(context) {
     } catch {}
   };
   check(); // this window may be the one just opened for the request
+  const look = () => { reportLooking(); };
+  context.subscriptions.push(vscode.window.onDidChangeWindowState(look), vscode.window.onDidChangeActiveTerminal(look),
+    ...(vscode.window.tabGroups ? [vscode.window.tabGroups.onDidChangeTabs(look)] : []));
+  const every = setInterval(look, 3000); // a session that finishes while you watch it is seen within 3 s
+  context.subscriptions.push({ dispose: () => clearInterval(every) });
   const watcher = fs.watch(DECK_DIR, (_, name) => { if (name === 'focus.json') check(); });
   context.subscriptions.push({ dispose: () => watcher.close() });
 }

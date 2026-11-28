@@ -220,3 +220,17 @@ test('with a pet, it is drawn on one empty key, and pressing another empty key c
     for (let i = 0; i < 100 && !hasPet(other); i++) await new Promise(r => setTimeout(r, 100));
     assert.ok(hasPet(other), 'it came over');
   }));
+
+test('a finished session you are looking at in VS Code is not green: it counts as seen', () =>
+  withDeck({ autoKeys: 2, sessions: [
+    record('a', { title: 'AAA', state: 'done', updatedAt: Date.now() - 5000, jump: { term: 'vscode', ancestors: [4242, 100] } }),
+    record('b', { title: 'BBB', state: 'done', updatedAt: Date.now() - 5000, jump: { term: 'vscode', ancestors: [5151, 100] } })] }, async deck => {
+    const green = title => {
+      const c = [...deck.images.keys()].find(k => deck.texts(k).some(t => t.includes(title)));
+      return decodePng(Buffer.from(deck.images.get(c).split(',')[1], 'base64')).at(72, 4).slice(0, 3).join() === '31,157,79';
+    };
+    await deck.until(() => shows(deck, 'AAA') && green('AAA') && green('BBB'), 'both green');
+    fs.writeFileSync(path.join(deck.deckDir, 'looking.json'), JSON.stringify({ terminal: 4242, host: null, at: Date.now() }));
+    await deck.until(() => !green('AAA'), 'the one in front of you is seen');
+    assert.ok(green('BBB'), 'the other is still green');
+  }));
