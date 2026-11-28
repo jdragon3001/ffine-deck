@@ -119,3 +119,23 @@ test('label is the nickname for the repo, else the repo name', () => {
   assert.equal(label('/code/cosmos', {}), 'cosmos');
   assert.equal(label('acme/cosmos', {}), 'cosmos');
 });
+
+test('each source has its own leave rule: on press, an hour after a press, or after N idle minutes', () => {
+  const a = s('a', 'done', 0.1, { tool: 'claude', where: 'local' }); // last active 6 minutes ago
+  const pressed = { a: now - 60e3 };
+  const ids = opts => visible([a], { now, ...opts }).map(x => x.id);
+  assert.deepEqual(ids({ seen: pressed }), ['a'], 'default for Claude Code: stays an hour after the press');
+  assert.deepEqual(ids({ seen: pressed, leave: { 'claude:local': 'press' } }), [], 'leaves as soon as pressed');
+  assert.deepEqual(ids({ leave: { 'claude:local': 'idle-15' } }), ['a'], '6 minutes idle is under 15');
+  assert.deepEqual(ids({ leave: { 'claude:local': 'idle-15' }, now: now + 10 * 60e3 }), [], '16 minutes idle is over 15');
+  assert.deepEqual(ids({ seen: pressed, leave: { 'claude:local': 'idle-60' } }), ['a'], 'an idle rule ignores presses');
+});
+
+test('chats show only once their source is on, only from then, never when idle, and leave when pressed', () => {
+  const chat = (id, state, extra = {}) => s(id, state, 0.1, { tool: 'claude', where: 'chat', ...extra });
+  const list = [chat('new', 'done'), chat('old', 'done', { updatedAt: now - 3 * H }), chat('read', 'idle'), chat('busy', 'working')];
+  assert.deepEqual(visible(list, { now }), [], 'off by default');
+  const on = { now, on: ['claude:chat'], onAt: { 'claude:chat': now - H } };
+  assert.deepEqual(visible(list, on).map(x => x.id), ['new', 'busy']);
+  assert.deepEqual(visible(list, { ...on, seen: { new: now } }).map(x => x.id), ['busy'], 'a pressed chat leaves at once');
+});

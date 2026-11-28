@@ -110,6 +110,12 @@
     .swatch::-moz-color-swatch { border: 0; border-radius: 50%; }
 
     label.toggle { cursor: pointer; }
+    /* A source row: its name and switch (one label, so a click anywhere on it flips the switch), with the leave menu between */
+    label.toggle.bare { display: contents; }
+    .source > label.bare > .grow { order: 1; }
+    .source > select { order: 2; }
+    .source > label.bare > input { order: 3; }
+    .source select:disabled { opacity: .4; cursor: default; }
     input[type=checkbox] { appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 999px; background: #2a2b30; position: relative; cursor: pointer; transition: background .15s; }
     input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
     input[type=checkbox]:checked { background: var(--accent); }
@@ -153,6 +159,8 @@
       .deck-wrap { padding: 10px; }
       .deck { gap: 6px; padding: 8px; }
       .settings .row { flex-wrap: wrap; }
+      .source { flex-wrap: wrap; }
+      .source > select { order: 4; flex-basis: 100%; }
       .repo { flex-wrap: wrap; }
       .repo-name { flex: 1 1 0; }
       .repo input[type=text] { flex-basis: 100%; order: 5; }

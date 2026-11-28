@@ -150,3 +150,83 @@ test('the status file records how many sessions were listed and how many were ke
   const e = JSON.parse(fs.readFileSync(path.join(d.deck, 'sources.json'), 'utf8'))['codex-cloud'];
   assert.deepEqual([e.seen, e.kept], [2, 1]);
 });
+
+// A stand-in for one chat list endpoint: answers every request with `reply()`, remembering each request's headers.
+function fakeChats(reply, seen = []) {
+  const server = http.createServer((req, res) => {
+    seen.push({ url: req.url, headers: req.headers });
+    const { status = 200, body } = reply();
+    res.statusCode = status;
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+const iso = ago => new Date(NOW - ago).toISOString();
+
+test('Claude chats: signed in with the app cookies, an unread reply becomes a done chat key; nothing secret is stored', async () => {
+  const dir = tmp(), seen = [];
+  const { server, base } = await fakeChats(() => ({ body: [{ uuid: 'c-1', name: 'Trip plan', created_at: iso(9e5),
+    updated_at: iso(6e4), last_settled_at: iso(6e4), latest_assistant_output_at: iso(6e4), last_read_at: iso(3e5) }] }), seen);
+  try {
+    const ok = await pollOnce('claude-chat', { dir, now: NOW, claudeAiBase: base,
+      readClaudeCookies: async () => ({ sessionKey: 'sk-ant-sid01-SECRET', lastActiveOrg: 'org-1' }) });
+    assert.ok(ok);
+    assert.match(seen[0].url, /^\/api\/organizations\/org-1\/chat_conversations/);
+    assert.match(seen[0].headers.cookie, /sessionKey=sk-ant-sid01-SECRET/);
+    const r = readSessions(path.join(dir, 'sessions')).find(x => x.id === 'cc-c-1');
+    assert.equal(r.state, 'done'); assert.equal(r.where, 'chat'); assert.equal(r.jump.url, 'https://claude.ai/chat/c-1');
+    for (const f of fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.json'))) {
+      assert.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('SECRET'), `${f} holds no secret`);
+    }
+  } finally { server.close(); }
+});
+
+test('Claude chats: the bot check page marks the source blocked, and a missing sign-in says so', async () => {
+  const dir = tmp();
+  const { server, base } = await fakeChats(() => ({ status: 403, body: '<title>Just a moment...</title>' }));
+  try {
+    await pollOnce('claude-chat', { dir, now: NOW, claudeAiBase: base, readClaudeCookies: async () => ({ sessionKey: 'k', lastActiveOrg: 'o' }) });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'sources.json'), 'utf8'))['claude-chat'].reason, 'bot-check');
+    await pollOnce('claude-chat', { dir, now: NOW, claudeAiBase: base, readClaudeCookies: async () => ({}) });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'sources.json'), 'utf8'))['claude-chat'].reason, 'signed-out');
+  } finally { server.close(); }
+});
+
+test('ChatGPT chats: read with the sign-in Codex keeps, each recent chat becomes a chat key', async () => {
+  const dir = tmp(), seen = [];
+  const auth = path.join(dir, 'auth.json');
+  fs.writeFileSync(auth, JSON.stringify({ tokens: { access_token: 'eyJ-SECRET', account_id: 'acct-1' } }));
+  const { server, base } = await fakeChats(() => ({ body: { items: [{ id: 'g-1', title: 'Recipes', create_time: iso(9e5), update_time: iso(6e4), async_status: null }] } }), seen);
+  try {
+    assert.ok(await pollOnce('chatgpt-chat', { dir, now: NOW, chatgptBase: base, codexAuth: auth }));
+    assert.equal(seen[0].headers.authorization, 'Bearer eyJ-SECRET');
+    assert.equal(seen[0].headers['chatgpt-account-id'], 'acct-1');
+    const r = readSessions(path.join(dir, 'sessions')).find(x => x.id === 'cg-g-1');
+    assert.equal(r.tool, 'chatgpt'); assert.equal(r.state, 'done');
+  } finally { server.close(); }
+});
+
+test('chat sources are polled only while their switch is on', async () => {
+  const dir = tmp(), seen = [];
+  const { server, base } = await fakeChats(() => ({ body: [] }), seen);
+  try {
+    const o = { dir, claudeAiBase: base, readClaudeCookies: async () => ({ sessionKey: 'k', lastActiveOrg: 'o' }), codexBin: '/usr/bin/false', claudeBase: base };
+    const st = startState(NOW);
+    await step(st, NOW, o);
+    assert.ok(!seen.some(r => r.url.includes('chat_conversations')), 'off: never asked');
+    await step(startState(NOW), NOW, { ...o, readOn: () => ['claude:chat'] });
+    assert.ok(seen.some(r => r.url.includes('chat_conversations')), 'on: asked');
+  } finally { server.close(); }
+});
+
+test('a test deck never reaches the real keychain or the real ChatGPT sign-in', async () => {
+  const dir = tmp();
+  process.env.DECK_TEST = '1';
+  try {
+    await pollOnce('claude-chat', { dir, now: NOW });
+    await pollOnce('chatgpt-chat', { dir, now: NOW });
+    const st = JSON.parse(fs.readFileSync(path.join(dir, 'sources.json'), 'utf8'));
+    assert.equal(st['claude-chat'].reason, 'keychain');
+    assert.equal(st['chatgpt-chat'].reason, 'not-signed-in');
+  } finally { delete process.env.DECK_TEST; }
+});

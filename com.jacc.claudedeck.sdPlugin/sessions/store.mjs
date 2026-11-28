@@ -39,6 +39,7 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 // config.json: what the person set on the setup page or by long-press. Every field is optional.
 //   hidden: [session ids]            hiddenDevices: [device names]    off: ["tool:where"] sources turned off
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
+//   on: ["claude:chat", "chatgpt:chat"] sources that are off until turned on   leave: { "tool:where": rule }
 //   names: { session id: "Key name" } beats the repo nickname   emptyColor: "#rrggbb" every empty key
 //   emptyColors: { key context: "#rrggbb" } one empty key's own colour
 //   headless: true also shows sessions started with `claude -p` or the Agent SDK (hidden by default)
@@ -46,7 +47,8 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-const CONFIG_FIELDS = { names: isMap, emptyColor: v => v === null || isColor(v), emptyColors: v => isMap(v) && Object.values(v).every(isColor), headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
+export const LEAVE_RULES = ['press', 'press-1h', 'idle-15', 'idle-60', 'idle-1440'];
+const CONFIG_FIELDS = { on: isList, onAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), leave: v => isMap(v) && Object.values(v).every(r => LEAVE_RULES.includes(r)), names: isMap, emptyColor: v => v === null || isColor(v), emptyColors: v => isMap(v) && Object.values(v).every(isColor), headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};
@@ -62,6 +64,8 @@ export function setConfig(patch) {
   const old = readConfig();
   const next = { ...old, ...patch };
   // When each session was hidden, so a new prompt sent to it afterwards can bring it back.
+  // When each opt-in source was turned on: chats from before then never get a key.
+  if (patch.on) next.onAt = Object.fromEntries(patch.on.map(src => [src, old.on?.includes(src) ? old.onAt?.[src] ?? 0 : Date.now()]));
   if (patch.hidden) {
     next.hiddenAt = Object.fromEntries(patch.hidden.map(id => [id, old.hidden.includes(id) ? old.hiddenAt[id] ?? 0 : Date.now()]));
   }

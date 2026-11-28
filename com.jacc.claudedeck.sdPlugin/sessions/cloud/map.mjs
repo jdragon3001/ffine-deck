@@ -41,3 +41,33 @@ export function codexRecord(t) {
     title: t.title ?? '', state: codexState(t.status), startedAt: at, updatedAt: at, jump: { url: t.url },
   };
 }
+
+// Regular chats. Claude (claude.ai chat_conversations): a reply is being written while the chat has
+// changed since it last settled; it is done while its latest reply is newer than when the person last
+// read it (opening it anywhere clears that); otherwise idle, and an idle chat has no key.
+// Read from the field names and one live listing; to be checked against a reply in progress.
+const ms = v => (v == null ? NaN : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));
+export function claudeChatState(c) {
+  const updated = ms(c.updated_at), settled = ms(c.last_settled_at), reply = ms(c.latest_assistant_output_at), read = ms(c.last_read_at);
+  if (updated > settled + 2000) return 'working';
+  if (reply > (Number.isNaN(read) ? 0 : read)) return 'done';
+  return 'idle';
+}
+export function claudeChatRecord(c) {
+  return {
+    id: `cc-${c.uuid}`, tool: 'claude', where: 'chat', device: CLOUD_DEVICE, project: c.project?.name || 'Claude',
+    title: c.name || 'New chat', state: claudeChatState(c), startedAt: ms(c.created_at), updatedAt: ms(c.updated_at),
+    jump: { url: `https://claude.ai/chat/${c.uuid}` },
+  };
+}
+
+// ChatGPT (chatgpt.com backend-api/conversations) says nothing about reads: a chat is working while
+// async_status is set (a long reply running in the background), else done until its key is pressed.
+export const chatgptState = c => (c.async_status ? 'working' : 'done');
+export function chatgptRecord(c) {
+  return {
+    id: `cg-${c.id}`, tool: 'chatgpt', where: 'chat', device: CLOUD_DEVICE, project: 'ChatGPT',
+    title: c.title || 'New chat', state: chatgptState(c), startedAt: ms(c.create_time), updatedAt: ms(c.update_time),
+    jump: { url: `https://chatgpt.com/c/${c.id}` },
+  };
+}

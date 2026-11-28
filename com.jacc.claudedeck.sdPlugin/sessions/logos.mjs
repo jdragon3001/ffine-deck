@@ -13,6 +13,7 @@ const DEFAULT_SOURCES = {
   claude: ['/Applications/Claude.app/Contents/Resources/electron.icns'],
   codex: ['/Applications/ChatGPT.app/Contents/Resources/electron.icns',
     '/Applications/ChatGPT.app/Contents/Resources/icon-codex-dark-color.png'],
+  chatgpt: ['/Applications/ChatGPT.app/Contents/Resources/electron.icns'],
 };
 
 // Any image macOS can read (png, jpeg, webp, heic, icns) becomes a square-fitted 128px PNG.

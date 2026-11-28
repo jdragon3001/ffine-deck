@@ -18,14 +18,32 @@ const byUrgency = seen => (a, b) =>
 
 export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(seen))[0] ?? null;
 
+// When a key leaves, per source ("tool:where"): 'press' as soon as it is pressed after its last activity,
+// 'press-1h' an hour after the press or its last activity (whichever is later), 'idle-N' after N minutes
+// with no activity, presses aside. Chats leave on a press by default, everything else an hour after one.
+// Every key also leaves after QUIET_LIMIT with no activity.
+export const OPT_IN = ['claude:chat', 'chatgpt:chat']; // off until turned on in the setup page
+export const leaveRule = (src, leave = {}) => leave[src] ?? (src.endsWith(':chat') ? 'press' : 'press-1h');
+function stays(s, rule, now, pressed) {
+  const quiet = now - s.updatedAt;
+  if (quiet > QUIET_LIMIT) return false;
+  if (rule.startsWith('idle-')) return quiet <= Number(rule.slice(5)) * 60e3;
+  if (!pressed) return true;
+  if (rule === 'press') return pressed < s.updatedAt;
+  return now - Math.max(pressed, s.updatedAt) <= PRESSED_LIMIT;
+}
+
 // The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
-// (off holds "tool:where", e.g. "codex:cloud"), not too quiet, and not headless unless `headless` is on.
-// A hidden session comes back once the person sends it a new prompt (promptedAt after hiddenAt).
+// (off holds "tool:where", e.g. "codex:cloud"; chats need theirs in `on`, and count only from when it was
+// turned on), not an idle chat (read, nothing new), not headless unless `headless` is on, and not past
+// their source's leave rule. A hidden session comes back once the person sends it a new prompt.
 // `seen` maps session id -> time its key was last pressed.
-export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], headless = false }) {
+export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], on = [], onAt = {}, leave = {}, headless = false }) {
   return sessions.filter(s => {
-    const quiet = now - s.updatedAt;
-    return (headless || !isHeadless(s)) && !(hidden.includes(s.id) && !((s.promptedAt ?? 0) > (hiddenAt[s.id] ?? Infinity))) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
+    const src = `${s.tool}:${s.where}`;
+    if (OPT_IN.includes(src) && (!on.includes(src) || s.updatedAt < (onAt[src] ?? 0) || s.state === 'idle')) return false;
+    return (headless || !isHeadless(s)) && !(hidden.includes(s.id) && !((s.promptedAt ?? 0) > (hiddenAt[s.id] ?? Infinity)))
+      && !hiddenDevices.includes(s.device) && !off.includes(src) && stays(s, leaveRule(src, leave), now, seen[s.id]);
   });
 }
 

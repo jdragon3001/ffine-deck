@@ -57,7 +57,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (result.more?.context === key.context) {
         faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null }), title: `+${result.more.count} more` });
       } else if (top) {
-        const name = (config.names?.[top.id] || label(top.project, config.nicknames)) + (list.length > 1 ? ` ×${list.length}` : '');
+        // A chat has no repo, so its key reads the chat's own title.
+        const own = top.where === 'chat' ? top.title.slice(0, 18) : label(top.project, config.nicknames);
+        const name = (config.names?.[top.id] || own) + (list.length > 1 ? ` ×${list.length}` : '');
         const look = { state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
           logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
         faces.set(key.context, { image: face(look), title: name, look });

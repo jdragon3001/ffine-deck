@@ -165,3 +165,15 @@ test('naming a key in the panel puts that name on the key; clearing it brings ba
     await box.fill(''); await box.press('Enter');
     await deck.until(() => shows(deck, 'payments') && !shows(deck, 'Billing'), 'the repo name back');
   }));
+
+test('a source set to leave as soon as pressed drops a pressed key; turning on Claude chats records when', () =>
+  withPage({ autoKeys: 2, sessions: [record('a', { title: 'AAA', state: 'done' })] }, async (page, deck) => {
+    await deck.until(() => shows(deck, 'AAA'), 'first paint');
+    const cfg = () => { try { return deck.config(); } catch { return {}; } };
+    await page.getByLabel('When Claude Code, this Mac keys leave').selectOption('press');
+    await deck.until(() => cfg().leave?.['claude:local'] === 'press', 'the rule saved');
+    await deck.press('k0');
+    await deck.until(() => !shows(deck, 'AAA'), 'the pressed key to leave at once');
+    await page.locator('#sources label', { hasText: 'Claude chats' }).locator('input').check();
+    await deck.until(() => cfg().on?.includes('claude:chat') && Number.isFinite(cfg().onAt?.['claude:chat']), 'Claude chats on, with its time');
+  }));

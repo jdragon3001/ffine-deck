@@ -6,8 +6,26 @@ import { createRoot } from 'react-dom/client';
 
 const COLUMNS = 5, ROWS = 3;
 const DEFAULT_KEY = '#17171b';
-const SOURCES = [['claude', 'local', 'Claude Code, this Mac'], ['claude', 'cloud', 'Claude Code, cloud'],
-  ['codex', 'local', 'Codex, this Mac'], ['codex', 'cloud', 'Codex, cloud']];
+// [tool:where, name, what it covers, its status entry in sources.json, off until turned on]
+const SOURCES = [
+  ['claude:local', 'Claude Code, this Mac', 'Terminals, VS Code and the Claude app', null],
+  ['claude:cloud', 'Claude Code, cloud', 'Cloud sessions, from any device', 'claude-cloud'],
+  ['codex:local', 'Codex, this Mac', 'The Codex app and terminals', null],
+  ['codex:cloud', 'Codex, cloud', 'Codex cloud tasks', 'codex-cloud'],
+  ['claude:chat', 'Claude chats', 'Regular chats, signed in as the Claude app. macOS asks once to use its sign-in.', 'claude-chat', true],
+  ['chatgpt:chat', 'ChatGPT chats', 'Regular chats, signed in as Codex on this Mac', 'chatgpt-chat', true],
+];
+const LEAVES = [['press', 'As soon as I press it'], ['press-1h', '1 hour after I press it'],
+  ['idle-15', 'After 15 min idle'], ['idle-60', 'After 1 hour idle'], ['idle-1440', 'After 24 hours idle']];
+const leaveRule = (src, leave = {}) => leave[src] ?? (src.endsWith(':chat') ? 'press' : 'press-1h');
+const REASONS = { 'not-set-up': 'Not set up yet', keychain: 'Waiting for Keychain access (turn off and on to ask again)',
+  'signed-out': 'Sign in to the Claude app', 'bot-check': 'claude.ai blocked the request', unauthorized: 'Sign-in expired; open the app',
+  'not-signed-in': 'Sign in to Codex', unreachable: 'Offline', cli: 'Codex not found', 'no-claude-app': 'Claude app not found' };
+function sourceStatus(entry, on) {
+  if (!on || !entry) return null;
+  if (!entry.state) return 'Connecting…';
+  return entry.state === 'connected' ? 'Connected' : REASONS[entry.reason] ?? `Not connected (${entry.reason})`;
+}
 const STATE_LABEL = { working: 'Working', blocked: 'Needs you', done: 'Done', idle: 'Idle' };
 
 // Same rule as projectName in sessions/board.mjs: a harness worktree (repo/.claude/worktrees/<step>) is its repo.
@@ -78,10 +96,10 @@ function Swatch({ value, fallback, onSave, label }) {
 }
 
 // Flips at once on click; the saved value takes over again once the save comes back.
-function Toggle({ title, note, checked, onChange }) {
+function Toggle({ title, note, checked, onChange, bare }) {
   const [on, setOn] = useState(checked);
   useEffect(() => { setOn(checked); }, [checked]);
-  return <label className="row toggle">
+  return <label className={bare ? 'toggle bare' : 'row toggle'}>
     <span className="grow"><span className="name">{title}</span>{note && <small>{note}</small>}</span>
     <input type="checkbox" checked={on} onChange={e => { setOn(e.target.checked); onChange(e.target.checked); }} />
   </label>;
@@ -346,10 +364,20 @@ function App() {
       </section>
 
       <section className="block" id="sec-sources">
-        <div className="block-head"><h2>Sources</h2><p>Where sessions come from</p></div>
+        <div className="block-head"><h2>Sources</h2><p>Where sessions come from, and when their keys leave</p></div>
         <div className="card" id="sources">
-          {SOURCES.map(([tool, where, name]) => <Toggle key={name} title={name} note={`${tool}:${where}`}
-            checked={!config.off.includes(`${tool}:${where}`)} onChange={on => save({ off: toggled(config.off, `${tool}:${where}`, !on) })} />)}
+          {SOURCES.map(([src, name, note, statusKey, optIn]) => {
+            const on = optIn ? (config.on ?? []).includes(src) : !config.off.includes(src);
+            const status = sourceStatus(statusKey && state.sources?.[statusKey], on);
+            return <div key={src} className="row source">
+              <Toggle bare title={name} note={status ? `${note} · ${status}` : note} checked={on}
+                onChange={v => save(optIn ? { on: toggled(config.on ?? [], src, v) } : { off: toggled(config.off, src, !v) })} />
+              <select aria-label={`When ${name} keys leave`} value={leaveRule(src, config.leave)} disabled={!on}
+                onChange={e => save({ leave: { ...(config.leave ?? {}), [src]: e.target.value } })}>
+                {LEAVES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+            </div>;
+          })}
           <Toggle title="Headless Claude sessions" note="Started by a script or harness with claude -p, with no window"
             checked={Boolean(config.headless)} onChange={on => save({ headless: on })} />
         </div>

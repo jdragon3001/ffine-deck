@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { STATES, validate } from '../record.mjs';
-import { claudeState, codexState, claudeRecord, codexRecord } from './map.mjs';
+import { claudeState, codexState, claudeRecord, codexRecord, claudeChatRecord, chatgptRecord } from './map.mjs';
 
 const real = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 const claude = real('claude-sessions.json').data;
@@ -66,4 +66,27 @@ test('a Codex task becomes a valid record with its chatgpt.com task link, even w
   assert.ok(r.jump.url.startsWith('https://chatgpt.com/codex/tasks/'));
   assert.equal(r.project, t.environment_label);
   assert.equal(r.updatedAt, Date.parse('2025-06-14T04:46:00.750Z'));
+});
+
+test('a Claude chat: writing while changed since it settled, done while a reply is unread, else idle', () => {
+  const base = { uuid: 'a1b2', name: 'Trip plan', created_at: '2026-11-27T10:00:00Z', project: null };
+  const at = (updated, settled, reply, read) => claudeChatRecord({ ...base, updated_at: updated, last_settled_at: settled,
+    latest_assistant_output_at: reply, last_read_at: read });
+  assert.equal(at('2026-11-27T10:05:00Z', '2026-11-27T10:01:00Z', '2026-11-27T10:01:00Z', '2026-11-27T10:01:00Z').state, 'working');
+  assert.equal(at('2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', '2026-11-27T10:02:00Z').state, 'done');
+  assert.equal(at('2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', '2026-11-27T10:06:00Z').state, 'idle');
+  const r = at('2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', '2026-11-27T10:05:00Z', null);
+  assert.deepEqual(validate(r), []);
+  assert.equal(r.jump.url, 'https://claude.ai/chat/a1b2');
+  assert.equal(r.where, 'chat');
+});
+
+test('a ChatGPT chat: working while a background reply runs, else done; valid with its chatgpt.com link', () => {
+  const c = { id: '69a1-b2', title: 'Recipes', create_time: '2026-11-27T10:00:00Z', update_time: '2026-11-27T10:05:00Z', async_status: null };
+  const r = chatgptRecord(c);
+  assert.equal(r.state, 'done');
+  assert.equal(chatgptRecord({ ...c, async_status: 'in_progress' }).state, 'working');
+  assert.deepEqual(validate(r), []);
+  assert.equal(r.jump.url, 'https://chatgpt.com/c/69a1-b2');
+  assert.equal(chatgptRecord({ ...c, update_time: 1795833281.5 }).updatedAt, 1795833281500, 'epoch seconds work too');
 });

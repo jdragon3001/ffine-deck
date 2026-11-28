@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { readConfig, setConfig, readSessions, removeSession } from '../sessions/store.mjs';
+import { readConfig, setConfig, readSessions, removeSession, readSourceStatus } from '../sessions/store.mjs';
 import { LOGO_DIR, toPng } from '../sessions/logos.mjs';
 
 export const DEFAULT_PORT = 47821; // fixed, so the inspector and a bookmark can link to it
@@ -82,7 +82,7 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return res.end(fs.readFileSync(LOGO));
     }
     if (method === 'GET' && url === '/api/state') {
-      return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys() });
+      return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys(), sources: readSourceStatus() });
     }
     if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
     if (method !== 'POST' || !['/api/config', '/api/remove', '/api/logo'].includes(url)) return json(res, 404, { error: 'not found' });

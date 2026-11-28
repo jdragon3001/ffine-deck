@@ -11,8 +11,8 @@ const oneOf = list => v => list.includes(v);
 // field -> [what it holds, whether a value is acceptable]
 export const FIELDS = {
   id: ['unique per session, letters, digits, _ and - only (it names the file)', v => /^[\w-]{1,100}$/.test(v ?? '')],
-  tool: ['which agent runs it: claude | codex', oneOf(['claude', 'codex'])],
-  where: ['local (this machine) | cloud (hosted by the tool)', oneOf(['local', 'cloud'])],
+  tool: ['which agent runs it: claude | codex | chatgpt', oneOf(['claude', 'codex', 'chatgpt'])],
+  where: ['local (this machine) | cloud (hosted by the tool) | chat (a regular Claude or ChatGPT chat)', oneOf(['local', 'cloud', 'chat'])],
   device: ['the machine it runs on, or syncs from', isWord],
   project: ['the repo: a folder path (local) or owner/name (cloud); the last part is the repo name', isWord],
   title: ['what the session is about; may be empty until known', isText],
@@ -36,7 +36,7 @@ export function validate(record) {
   const problems = Object.entries(FIELDS)
     .filter(([name, [, ok]]) => !ok(r[name]))
     .map(([name, [what]]) => `${name}: ${r[name] === undefined ? 'missing' : 'invalid'} (${what})`);
-  if (r.where === 'cloud' && !isHttps(r.jump?.url)) problems.push('jump.url: a cloud session needs an https link');
+  if (r.where !== 'local' && !isHttps(r.jump?.url)) problems.push(`jump.url: a ${r.where} session needs an https link`);
   if (r.pid !== undefined && !Number.isInteger(r.pid)) problems.push('pid: must be an integer');
   return problems;
 }

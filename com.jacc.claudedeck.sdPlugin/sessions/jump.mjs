@@ -24,7 +24,8 @@ export const cloudLink = (url, hasApp = fs.existsSync(CLAUDE_APP)) =>
   hasApp && /^https:\/\/claude\.ai\//.test(url) ? url.replace(/^https:\/\//, 'claude://') : url;
 
 // The Codex app opens one conversation from codex://threads/<id>; a local Codex session's id is that thread id.
-const CODEX_APP = 'com.openai.codex';
+const CODEX_APP = 'com.openai.codex'; // the ChatGPT app, which also hosts Codex
+const CHATGPT_APP = process.env.DECK_CHATGPT_APP ?? '/Applications/ChatGPT.app';
 export const codexThreadLink = session =>
   session.tool === 'codex' && session.jump?.bundle === CODEX_APP && /^[0-9a-f-]{36}$/i.test(session.id)
     ? `codex://threads/${session.id}` : null;
@@ -33,7 +34,10 @@ const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term 
 
 export function jumpTo(session) {
   const host = session.jump;
-  if (session.where === 'cloud') {
+  if (session.tool === 'chatgpt') {
+    // The ChatGPT app opens chatgpt.com links itself when they are handed to it.
+    if (fs.existsSync(CHATGPT_APP)) open('-b', CODEX_APP, host.url); else open(host.url);
+  } else if (session.where !== 'local') {
     open(cloudLink(host.url));
   } else if (inVSCodeFamily(host)) {
     askEditor({ kind: 'focus', id: session.id, ancestors: host.ancestors ?? [],

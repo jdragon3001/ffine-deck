@@ -13,14 +13,16 @@
 // The background loop never reads the keychain until `node sources.mjs claude` has done it once (the macOS
 // "allow access" dialog needs a person); until then the source shows disconnected (reason not-set-up).
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { DECK_DIR, readSessions, readSourceStatus, writeSession, writeSourceStatus } from '../store.mjs';
+import { DECK_DIR, readConfig, readSessions, readSourceStatus, writeSession, writeSourceStatus } from '../store.mjs';
 import { validate } from '../record.mjs';
 import { QUIET_LIMIT } from '../board.mjs';
-import { claudeRecord, codexRecord } from './map.mjs';
+import { claudeRecord, codexRecord, claudeChatRecord, chatgptRecord } from './map.mjs';
 import { after, isWake } from './schedule.mjs';
 
 const run = promisify(execFile);
@@ -79,9 +81,86 @@ async function codexPage(cursor, o) {
   return { records: body.tasks.map(codexRecord), next: body.cursor };
 }
 
-const PAGES = { 'codex-cloud': codexPage, 'claude-cloud': claudePage };
+const PAGES = { 'codex-cloud': codexPage, 'claude-cloud': claudePage, 'claude-chat': claudeChatPage, 'chatgpt-chat': chatgptPage };
 
 // Both lists are newest first, so stop paging once a page reaches past the 24 hours the deck keeps.
+// Regular chats, polled only while their switch is on in the setup page (turning it on is the consent).
+//  - Claude: the Claude app's own claude.ai sign-in. Its cookies are encrypted with a key kept in the keychain
+//    item "Claude Safe Storage" (macOS asks once); the key stays in memory, and the cookies are read fresh each
+//    poll, so the deck stays signed in as long as the app does. Nothing is written anywhere.
+//  - ChatGPT: the ChatGPT sign-in Codex keeps in ~/.codex/auth.json, read each poll.
+const CHAT_SOURCE = { 'claude-chat': 'claude:chat', 'chatgpt-chat': 'chatgpt:chat' };
+const CLAUDE_COOKIES = path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'Cookies');
+const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+let cookieKey = null;   // AES key for the Claude app's cookies: in memory only
+let keyRefusedAt = -1;  // the switch's onAt when the keychain was refused: no new dialog until it is turned on again
+
+async function claudeCookies(o) {
+  if (!cookieKey) {
+    const onAt = readConfig().onAt?.['claude:chat'] ?? 0;
+    if (keyRefusedAt === onAt) throw new SourceError('keychain');
+    try {
+      const pass = (await run('security', ['find-generic-password', '-w', '-s', 'Claude Safe Storage', '-a', 'Claude'], { timeout: 120e3 })).stdout.trim();
+      cookieKey = crypto.pbkdf2Sync(pass, 'saltysalt', 1003, 16, 'sha1');
+    } catch { keyRefusedAt = onAt; throw new SourceError('keychain'); }
+  }
+  let rows;
+  try {
+    rows = (await run('sqlite3', ['-separator', '\t', `file:${o.claudeCookies ?? CLAUDE_COOKIES}?immutable=1`,
+      "select name, hex(encrypted_value) from cookies where host_key in ('claude.ai','.claude.ai')"], { timeout: 10e3 })).stdout.trim().split('\n');
+  } catch { throw new SourceError('no-claude-app'); }
+  const jar = {};
+  for (const row of rows) {
+    const [name, hex] = row.split('\t');
+    const buf = Buffer.from(hex ?? '', 'hex');
+    if (buf.subarray(0, 3).toString() !== 'v10') continue;
+    try {
+      const d = crypto.createDecipheriv('aes-128-cbc', cookieKey, Buffer.alloc(16, ' '));
+      jar[name] = Buffer.concat([d.update(buf.subarray(3)), d.final()]).subarray(32).toString('utf8'); // v24+: host hash first
+    } catch {}
+  }
+  return jar;
+}
+
+// A test deck (DECK_TEST) never reaches the real keychain or sign-ins: only what a test hands it.
+const testing = () => process.env.DECK_TEST === '1';
+
+async function claudeChatPage(cursor, o) {
+  if (!o.readClaudeCookies && testing()) throw new SourceError('keychain');
+  const jar = await (o.readClaudeCookies ?? claudeCookies)(o);
+  if (!jar.sessionKey || !/^[\w-]+$/.test(jar.lastActiveOrg ?? '')) throw new SourceError('signed-out');
+  const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+  let res;
+  try {
+    res = await fetch(`${o.claudeAiBase ?? 'https://claude.ai'}/api/organizations/${jar.lastActiveOrg}/chat_conversations?limit=30`,
+      { headers: { cookie, 'user-agent': BROWSER_UA, accept: 'application/json' }, signal: AbortSignal.timeout(15e3) });
+  } catch { throw new SourceError('unreachable'); }
+  if (res.status === 401 || res.status === 403) throw new SourceError((await res.text()).includes('Just a moment') ? 'bot-check' : 'unauthorized');
+  if (!res.ok) throw new SourceError(`http-${res.status}`);
+  const body = await res.json().catch(() => null);
+  if (!Array.isArray(body)) throw new SourceError('bad-response');
+  return { records: body.map(claudeChatRecord), next: null };
+}
+
+async function chatgptPage(cursor, o) {
+  if (!o.codexAuth && testing()) throw new SourceError('not-signed-in');
+  let tokens;
+  try { tokens = JSON.parse(fs.readFileSync(o.codexAuth ?? path.join(os.homedir(), '.codex', 'auth.json'), 'utf8')).tokens; } catch {}
+  if (!tokens?.access_token) throw new SourceError('not-signed-in');
+  let res;
+  try {
+    res = await fetch(`${o.chatgptBase ?? 'https://chatgpt.com'}/backend-api/conversations?offset=0&limit=28&order=updated`, {
+      headers: { Authorization: `Bearer ${tokens.access_token}`, 'chatgpt-account-id': tokens.account_id ?? '', originator: 'codex_cli_rs', 'user-agent': 'codex_cli_rs' },
+      signal: AbortSignal.timeout(15e3),
+    });
+  } catch { throw new SourceError('unreachable'); }
+  if (res.status === 401 || res.status === 403) throw new SourceError('unauthorized');
+  if (!res.ok) throw new SourceError(`http-${res.status}`);
+  const body = await res.json().catch(() => null);
+  if (!Array.isArray(body?.items)) throw new SourceError('bad-response');
+  return { records: body.items.map(chatgptRecord), next: null };
+}
+
 async function recent(page, o, now) {
   const window = o.window ?? QUIET_LIMIT;
   const kept = [];
@@ -114,14 +193,18 @@ export async function pollOnce(name, o = {}) {
 
 export const startState = now => ({
   last: now,
-  p: { 'codex-cloud': { fails: 0, nextAt: 0 }, 'claude-cloud': { fails: 0, nextAt: 0 } },
+  p: { 'codex-cloud': { fails: 0, nextAt: 0 }, 'claude-cloud': { fails: 0, nextAt: 0 },
+    'claude-chat': { fails: 0, nextAt: 0 }, 'chatgpt-chat': { fails: 0, nextAt: 0 } },
 });
 
 // One tick of the clock: run each poller that is due, all of them at once after a sleep.
 export async function step(st, now, o = {}) {
   const woke = isWake(st.last, now);
   st.last = now;
-  await Promise.all(Object.entries(st.p).filter(([, p]) => woke || now >= p.nextAt).map(async ([name, p]) => {
+  // A run against another folder (tests) leaves chats off unless it says which are on.
+  const on = o.readOn ? o.readOn() : o.dir ? [] : readConfig().on ?? [];
+  await Promise.all(Object.entries(st.p).filter(([name, p]) => (!CHAT_SOURCE[name] || on.includes(CHAT_SOURCE[name]))
+    && (woke || now >= p.nextAt)).map(async ([name, p]) => {
     st.p[name] = after(p, now, await pollOnce(name, { ...o, now }));
   }));
 }
