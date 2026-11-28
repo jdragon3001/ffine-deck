@@ -3,63 +3,192 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Deck setup</title>
+  <title>Agent Deck</title>
   <style>
+    :root {
+      --bg: #08090a; --panel: #0f1012; --raised: #16171a; --hover: #1c1d21;
+      --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.12);
+      --text: #f7f8f8; --muted: #8a8f98; --faint: #62666d;
+      --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.16);
+      --green: #2fd36b; --red: #ff3b47; --amber: #f2c94c;
+      --radius: 8px;
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; }
-    body { font: 15px -apple-system, Helvetica, sans-serif; margin: 0 auto; padding: 16px; max-width: 720px; color: #1d1d1f; background: #f5f5f7; overflow-wrap: anywhere; }
-    h1 { font-size: 22px; margin: 0 0 12px; }
-    h2 { font-size: 16px; margin: 24px 0 8px; }
-    section { background: #fff; border-radius: 10px; padding: 4px 12px 12px; }
-    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eee; }
+    html { background: var(--bg); }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased; letter-spacing: -.005em; overflow-wrap: anywhere; }
+    ::selection { background: var(--accent-soft); }
+
+    .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+    nav { position: sticky; top: 0; height: 100vh; padding: 16px 10px; border-right: 1px solid var(--line); background: var(--panel); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; font-weight: 600; font-size: 14px; }
+    .brand-mark { width: 22px; height: 22px; border-radius: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 4px;
+      background: linear-gradient(135deg, #5e6ad2, #8b5cf6); }
+    .brand-mark i { background: rgba(255,255,255,.85); border-radius: 1px; }
+    .brand-mark i:nth-child(2), .brand-mark i:nth-child(6) { background: rgba(255,255,255,.35); }
+    nav a { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }
+    nav a:hover { background: var(--hover); color: var(--text); }
+    nav a.on { background: var(--raised); color: var(--text); }
+    nav .count { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+    nav .foot { position: absolute; left: 18px; right: 18px; bottom: 16px; color: var(--faint); font-size: 12px; }
+
+    main { padding: 28px 40px 80px; max-width: 960px; width: 100%; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+    h1 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
+    .sub { color: var(--muted); margin: 2px 0 0; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+    .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+    .pill.live::before { background: var(--green); box-shadow: 0 0 0 3px rgba(47,211,107,.15); }
+
+    .block { margin-top: 36px; scroll-margin-top: 20px; }
+    .block-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+    h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    .block-head .count { color: var(--faint); font-size: 12px; }
+    .block-head p { margin: 0 0 0 auto; color: var(--faint); font-size: 12px; }
+    section { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+
+    .row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
     .row:last-child { border-bottom: 0; }
-    .row > span { flex: 1 1 140px; min-width: 0; }
-    .row small { display: block; color: #6e6e73; }
-    input[type=text] { flex: 1 1 160px; min-width: 0; padding: 8px; border: 1px solid #c7c7cc; border-radius: 6px; font: inherit; }
-    button { padding: 8px 12px; border: 1px solid #c7c7cc; border-radius: 6px; background: #fff; font: inherit; }
-    label.row { cursor: pointer; }
-    .empty { color: #6e6e73; padding: 8px 0; }
-    .logo-actions { display: flex; gap: 6px; }
-    .deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 12px; background: #111114; border-radius: 14px; }
-    .deck > div { position: relative; width: 100%; aspect-ratio: 1; border-radius: 10px; background: #1c1c21; overflow: hidden; }
+    .row:hover { background: rgba(255,255,255,.015); }
+    .row > span:first-child:not(.dot):not(.repo-name), label.row > span, .row > .dot + span { flex: 1 1 auto; min-width: 0; }
+    .row small { display: block; color: var(--muted); font-size: 12px; }
+    .row .name { font-weight: 500; }
+    .empty { color: var(--faint); padding: 14px; }
+
+    .deck-wrap { padding: 22px; border: 1px solid var(--line); border-radius: 14px;
+      background: radial-gradient(120% 80% at 50% 0%, rgba(94,106,210,.10), transparent 60%), var(--panel); }
+    .deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 14px; max-width: 620px; margin: 0 auto;
+      background: #050506; border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: 0 20px 50px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.04); }
+    .deck > div { position: relative; aspect-ratio: 1; border-radius: 12px; background: #0e0e11; overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); transition: transform .15s ease; }
+    .deck > div:hover { transform: translateY(-1px); }
     .deck img { width: 100%; height: 100%; display: block; }
-    .deck span { position: absolute; left: 4px; right: 4px; bottom: 6%; text-align: center; color: #fff; font-size: clamp(9px, 2.2vw, 14px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .deck span { position: absolute; left: 4px; right: 4px; bottom: 7%; text-align: center; color: #fff; font-size: clamp(9px, 1.6vw, 12px); font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+    #deck-note { text-align: center; color: var(--faint); font-size: 12px; margin: 14px 0 0; padding: 0; }
+    .settings { margin-top: 12px; }
+
+    input[type=text], select { height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised);
+      color: var(--text); font: inherit; outline: none; transition: border-color .12s, box-shadow .12s; }
+    input[type=text] { flex: 0 1 220px; min-width: 0; }
+    input[type=text]::placeholder { color: var(--faint); }
+    input[type=text]:hover, select:hover { border-color: rgba(255,255,255,.2); }
+    input[type=text]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    select { appearance: none; padding-right: 28px; cursor: pointer; max-width: 260px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center; }
+    button { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--text);
+      font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s; }
+    button:hover { background: var(--hover); border-color: rgba(255,255,255,.2); }
+    button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+    button.ghost:hover { background: var(--hover); color: var(--text); }
+    button.danger:hover { color: var(--red); }
+    .actions { display: flex; align-items: center; gap: 4px; flex: none; }
+
+    input[type=color] { appearance: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer;
+      box-shadow: 0 0 0 1px var(--line-strong); }
+    input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+    input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+
+    label.row { cursor: pointer; }
+    input[type=checkbox] { appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 999px; background: #2a2b30; position: relative; cursor: pointer; transition: background .15s; }
+    input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+    input[type=checkbox]:checked { background: var(--accent); }
+    input[type=checkbox]:checked::after { transform: translateX(12px); }
+    input[type=checkbox]:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+
+    .repo-name { flex: 0 0 200px; min-width: 0; display: flex; align-items: center; gap: 10px; font-weight: 500; }
+    .repo-name .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px var(--line-strong); }
+    #nicknames input[type=text] { flex: 1 1 auto; }
+    #nicknames .row > .actions:nth-last-child(2) { flex: 0 0 160px; justify-content: flex-end; }
+    #pins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; background: var(--line); }
+    #pins .row { flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; padding: 10px; border: 0; background: var(--panel); }
+    #pins .row small { display: none; }
+    #pins .row .name { color: var(--muted); font-size: 11px; font-weight: 500; }
+    #pins .row.pinned .name { color: var(--accent); }
+    #pins input[type=text] { flex: none; width: 100%; height: 28px; font-size: 12px; }
+    #pins .empty { grid-column: 1 / -1; background: var(--panel); }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
+    .dot.working { background: var(--green); box-shadow: 0 0 0 3px rgba(47,211,107,.15); }
+    .dot.blocked { background: var(--red); box-shadow: 0 0 0 3px rgba(255,59,71,.18); }
+    .dot.done { background: var(--green); }
+    .dot.gone { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
+    .tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--raised); color: var(--muted); font-size: 11px; line-height: 18px; margin-left: 6px; }
+
+    @media (max-width: 760px) {
+      .shell { grid-template-columns: 1fr; }
+      nav { display: none; }
+      main { padding: 20px 16px 60px; }
+      #nicknames .row, .settings .row { flex-wrap: wrap; }
+      #nicknames .row > .actions:nth-last-child(2) { flex-basis: auto; }
+      .repo-name { flex-basis: 100%; }
+      #pins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .deck-wrap { padding: 10px; }
+      .deck { gap: 6px; padding: 8px; }
+    }
   </style>
 </head>
 <body>
-  <h1>Deck setup</h1>
-  <p class="empty">Changes save as you make them and show on the deck within a second.</p>
+<div class="shell">
+  <nav aria-label="Sections">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Agent Deck</div>
+    <a href="#sec-deck" class="on">Deck</a>
+    <a href="#sec-repos">Repos <span class="count" id="n-repos"></span></a>
+    <a href="#sec-pins">Pinned keys</a>
+    <a href="#sec-sources">Sources</a>
+    <a href="#sec-devices">Devices</a>
+    <a href="#sec-sessions">Sessions <span class="count" id="n-sessions"></span></a>
+    <div class="foot">Changes save as you make them and reach the deck within a second.</div>
+  </nav>
 
-  <h2>Deck</h2>
-  <div id="deck" class="deck" aria-label="What the deck's keys show now"></div>
-  <p id="deck-note" class="empty"></p>
-  <div class="row"><span>The <b>New</b> key starts a session in <small>Hold it to open this page.</small></span>
-    <select id="new-mode">
-      <option value="app">the Claude app</option>
-      <option value="terminal">a VS Code terminal (claude)</option>
-      <option value="tab">a VS Code Claude tab</option>
-    </select></div>
-  <div class="row"><span>Key order <small>Fixed: a session never moves. Grouped: a repo's sessions sit side by side, and the keys after them shift.</small></span>
-    <select id="order">
-      <option value="fixed">Fixed: new sessions go at the end</option>
-      <option value="grouped">Grouped by repo</option>
-    </select></div>
-  <div class="row"><span>Key colour <small>The background of every key. A repo's own colour, set below, beats it. Needs-you and done keys keep red and green.</small></span>
-    <span id="key-color" class="logo-actions"></span></div>
+  <main>
+    <header>
+      <div><h1>Deck setup</h1><p class="sub">Every agent session, one key each.</p></div>
+      <span id="status" class="pill">Connecting</span>
+    </header>
 
-  <h2>Repos</h2>
-  <section id="nicknames"></section>
+    <div class="block" id="sec-deck" style="margin-top:0">
+      <div class="deck-wrap">
+        <div id="deck" class="deck" aria-label="What the deck's keys show now"></div>
+        <p id="deck-note" class="empty"></p>
+      </div>
+      <section class="settings">
+        <div class="row"><span><span class="name">New key</span><small>What a press starts. Hold the key to open this page.</small></span>
+          <select id="new-mode">
+            <option value="app">Claude app</option>
+            <option value="terminal">VS Code terminal (claude)</option>
+            <option value="tab">VS Code Claude tab</option>
+          </select></div>
+        <div class="row"><span><span class="name">Key order</span><small>Fixed keeps every session in place. Grouped puts a repo's sessions side by side.</small></span>
+          <select id="order">
+            <option value="fixed">Fixed</option>
+            <option value="grouped">Grouped by repo</option>
+          </select></div>
+        <div class="row"><span><span class="name">Key colour</span><small>Background of every key; a repo's own colour beats it. Needs-you and done keep red and green.</small></span>
+          <span id="key-color" class="actions"></span></div>
+      </section>
+    </div>
 
-  <h2>Pinned keys</h2>
-  <section id="pins"></section>
+    <div class="block" id="sec-repos"><div class="block-head"><h2>Repos</h2><span class="count" id="c-repos"></span><p>Nickname, logo and colour</p></div>
+      <section id="nicknames"></section></div>
 
-  <h2>Sources</h2>
-  <section id="sources"></section>
+    <div class="block" id="sec-pins"><div class="block-head"><h2>Pinned keys</h2><p>Give a key to one folder</p></div>
+      <section id="pins"></section></div>
 
-  <h2>Devices</h2>
-  <section id="devices"></section>
+    <div class="block" id="sec-sources"><div class="block-head"><h2>Sources</h2><p>Where sessions come from</p></div>
+      <section id="sources"></section></div>
 
-  <h2>Sessions</h2>
-  <section id="sessions"></section>
+    <div class="block" id="sec-devices"><div class="block-head"><h2>Devices</h2></div>
+      <section id="devices"></section></div>
+
+    <div class="block" id="sec-sessions"><div class="block-head"><h2>Sessions</h2><span class="count" id="c-sessions"></span><p>Newest first</p></div>
+      <section id="sessions"></section></div>
+  </main>
+</div>
 
   <script>
     const SOURCES = [['claude', 'local', 'Claude Code, this Mac'], ['claude', 'cloud', 'Claude Code, cloud'],
@@ -88,8 +217,8 @@
       return input;
     };
     const checkRow = (title, note, checked, onchange) =>
-      el('label', { className: 'row' }, el('input', { type: 'checkbox', checked, onchange: ev => onchange(ev.target.checked) }),
-        el('span', {}, title, el('small', {}, note)));
+      el('label', { className: 'row' }, el('span', {}, el('span', { className: 'name' }, title), el('small', {}, note)),
+        el('input', { type: 'checkbox', checked, onchange: ev => onchange(ev.target.checked) }));
     const fill = (id, rows, none) => $(id).replaceChildren(...(rows.length ? rows : [el('div', { className: 'empty' }, none)]));
     const withKey = (map, key, value) => {
       const next = { ...map };
@@ -107,17 +236,17 @@
           reader.onload = () => sendLogo(repo, reader.result);
           reader.readAsDataURL(f);
         } });
-      return el('span', { className: 'logo-actions' }, file,
+      return el('span', { className: 'actions' }, file,
         el('button', { onclick: () => file.click() }, custom ? 'Change logo' : 'Upload logo'),
-        custom ? el('button', { onclick: () => sendLogo(repo, null) }, 'Reset') : '');
+        custom ? el('button', { className: 'ghost', title: 'Back to the Claude / GPT logo', onclick: () => sendLogo(repo, null) }, 'Reset') : '');
     }
     // A colour swatch plus Reset; `fallback` is what shows when this one is unset. Saves `null` on Reset.
     const DEFAULT_KEY = '#17171b';
     function colorPicker(value, fallback, onSave) {
       const input = el('input', { type: 'color', value: value ?? fallback ?? DEFAULT_KEY, title: 'Background colour',
         onchange: () => onSave(input.value) });
-      return el('span', { className: 'logo-actions' }, input,
-        value ? el('button', { onclick: () => onSave(null) }, 'Reset colour') : '');
+      return el('span', { className: 'actions' }, input,
+        value ? el('button', { className: 'ghost', title: 'Reset colour', onclick: () => onSave(null) }, 'Reset') : '');
     }
     async function sendLogo(repo, data) {
       const res = await fetch('/api/logo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, data }) });
@@ -139,7 +268,9 @@
       for (const s of sessions) lastActive[repoName(s.project)] = Math.max(lastActive[repoName(s.project)] ?? 0, s.updatedAt ?? 0);
       const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])]
         .sort((a, b) => (lastActive[b] ?? 0) - (lastActive[a] ?? 0) || a.localeCompare(b));
-      fill('nicknames', repos.map(r => el('div', { className: 'row' }, el('span', {}, r),
+      $('c-repos').textContent = $('n-repos').textContent = repos.length || '';
+      fill('nicknames', repos.map(r => el('div', { className: 'row' },
+        el('span', { className: 'repo-name' }, el('span', { className: 'sw', style: `background:${config.colors?.[r] ?? config.keyColor ?? DEFAULT_KEY}` }), r),
         textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })),
         logoPicker(r, Boolean(config.logos?.[r])),
         colorPicker(config.colors?.[r], config.keyColor, v => save({ colors: withKey(config.colors ?? {}, r, v) })))),
@@ -147,9 +278,9 @@
 
       const folders = el('datalist', { id: 'folders' }, ...[...new Set(sessions.map(s => s.project))].map(p => el('option', { value: p })));
       fill('pins', [folders, ...keys.sort((a, b) => a.row - b.row || a.column - b.column).map(k =>
-        el('div', { className: 'row' }, el('span', {}, `Key row ${k.row + 1}, column ${k.column + 1}`,
-          el('small', {}, k.folder ? 'pinned' : 'takes the next session')),
-        textInput(config.pins[k.context] ?? '', 'Folder or repo to pin', v => save({ pins: withKey(config.pins, k.context, v) }), 'folders'))),
+        el('div', { className: k.folder ? 'row pinned' : 'row' }, el('span', {}, el('span', { className: 'name' }, `Row ${k.row + 1} · Col ${k.column + 1}`),
+          el('small', {}, k.folder ? 'Pinned' : 'Takes the next session')),
+        textInput(config.pins[k.context] ?? '', 'Not pinned', v => save({ pins: withKey(config.pins, k.context, v) }), 'folders'))),
       ], 'No session keys on the deck.');
 
       fill('sources', SOURCES.map(([tool, where, name]) => checkRow(name, `${tool}:${where}`, !config.off.includes(`${tool}:${where}`),
@@ -161,18 +292,24 @@
       fill('devices', devices.map(d => checkRow(d, 'show its sessions', !config.hiddenDevices.includes(d),
         on => save({ hiddenDevices: toggled(config.hiddenDevices, d, !on) }))), 'No devices yet.');
 
+      const live = new Set(sessions.map(s => s.id));
       const ids = [...new Set([...[...sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map(s => s.id), ...config.hidden])];
       fill('sessions', ids.map(id => {
         const s = sessions.find(x => x.id === id);
+        const hidden = config.hidden.includes(id);
         return el('div', { className: 'row' },
-          el('span', {}, s ? (s.title || s.id) : id, el('small', {}, s ? `${repoName(s.project)} · ${s.tool} ${s.where} · ${s.device}` : 'no longer running')),
-          el('button', { onclick: () => save({ hidden: toggled(config.hidden, id, !config.hidden.includes(id)) }) },
-            config.hidden.includes(id) ? 'Unhide' : 'Hide'),
-          s ? el('button', { onclick: async () => {
+          el('span', { className: `dot ${s ? s.state : 'gone'}`, title: s ? s.state : 'gone' }),
+          el('span', {}, el('span', { className: 'name' }, s ? (s.title || s.id) : id, hidden ? el('span', { className: 'tag' }, 'hidden') : ''),
+            el('small', {}, s ? `${repoName(s.project)} · ${s.tool} ${s.where} · ${s.device}` : 'No longer running')),
+          el('span', { className: 'actions' },
+          el('button', { className: 'ghost', onclick: () => save({ hidden: toggled(config.hidden, id, !hidden) }) },
+            hidden ? 'Unhide' : 'Hide'),
+          s ? el('button', { className: 'ghost danger', onclick: async () => {
             await fetch('/api/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
             load();
-          } }, 'Remove') : '');
+          } }, 'Remove') : ''));
       }), 'No sessions.');
+      $('c-sessions').textContent = $('n-sessions').textContent = live.size || '';
     }
 
     async function load() {
@@ -192,12 +329,23 @@
           return cell;
         }));
         document.getElementById('deck-note').textContent = real
-          ? 'Live: these are the keys on your deck.'
-          : 'Preview: the deck has no Agent session keys yet. Run ./install.sh to lay it out; this shows what it would display.';
-      } catch {}
+          ? 'These are the keys on your deck right now.'
+          : 'The deck has no Agent session keys yet. Run ./install.sh to lay it out; this is what it would show.';
+        $('status').className = real ? 'pill live' : 'pill';
+        $('status').textContent = real ? 'Live' : 'Preview';
+      } catch {
+        $('status').className = 'pill';
+        $('status').textContent = 'Offline';
+      }
     }
     drawDeck();
     setInterval(drawDeck, 1000);
+    // Highlight the section in view in the sidebar.
+    const links = [...document.querySelectorAll('nav a')];
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.hash === '#' + e.target.id));
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    document.querySelectorAll('.block').forEach(b => io.observe(b));
     load();
     setInterval(() => { if (!document.activeElement || document.activeElement.tagName !== 'INPUT') load(); }, 3000);
   </script>
