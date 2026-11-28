@@ -88,3 +88,36 @@ test('a key is only redrawn when something on it changes', () => {
   run(sea, seal, 66, () => 0.99); // no new bubbles, kelp only on the bottom row
   assert.equal(signature(sea, seal, 'k01'), before, 'a still, empty key in the middle of the water');
 });
+
+test('it never jumps: over five minutes, with session keys among the water, it only ever moves a little at a time', () => {
+  const rand = seeded(11), sea = layoutSea(grid(3, ['0,0', '0,1', '1,2', '2,4'])), seal = createSeal(rand);
+  run(sea, seal, 200, rand);
+  let last = { x: seal.x, y: seal.y }, biggest = 0;
+  run(sea, seal, 5 * 60e3, rand, () => {
+    biggest = Math.max(biggest, Math.hypot(seal.x - last.x, seal.y - last.y));
+    last = { x: seal.x, y: seal.y };
+  });
+  assert.ok(biggest < 12, `largest move in one frame: ${biggest.toFixed(1)} px`);
+});
+
+test('a loop flows: its angle turns a full circle gradually, easing in and out', () => {
+  const rand = seeded(), sea = layoutSea(grid(3)), seal = createSeal(rand);
+  run(sea, seal, 200, rand);
+  Object.assign(seal, { x: 2 * PITCH + 72, y: PITCH + 72, h: 0, sp: 45, w: 0, face: 1, yaw: 0, pitch: 0, mode: 'plan', plan: [{ trick: 'loop', ms: 1500 }], step: null });
+  const pitches = [];
+  for (let t = 0; t < 1500; t += 33) { stepSea(sea, seal, 33, rand); pitches.push(seal.pitch); }
+  const steps = pitches.slice(1).map((p, i) => Math.abs(p - pitches[i]));
+  assert.ok(Math.max(...steps) < 0.5, `no sudden turns (largest ${Math.max(...steps).toFixed(2)} rad per frame)`);
+  assert.ok(steps[0] < steps[Math.floor(steps.length / 2)] && steps.at(-1) < steps[Math.floor(steps.length / 2)], 'eases in and out');
+  assert.ok(Math.abs(Math.abs(pitches.at(-1) - pitches[0]) - 2 * Math.PI) < 0.6 || Math.abs(seal.pitch) < 0.4, 'a full circle, back level');
+});
+
+test('turning round, it swings its body towards you (in 3D), not flat', () => {
+  const rand = seeded(), sea = layoutSea(grid(1)), seal = createSeal(rand);
+  run(sea, seal, 200, rand);
+  Object.assign(seal, { x: 3 * PITCH + 72, y: 72, h: 0, sp: 6, face: 1, yaw: 0, mode: 'plan', plan: [{ go: { x: 30, y: 72 }, speed: 40 }], step: null });
+  let sawFront = false;
+  run(sea, seal, 1500, rand, () => { if (Math.abs(seal.yaw + Math.PI / 2) < 0.4) sawFront = true; });
+  assert.ok(sawFront, 'it passes through facing you');
+  assert.equal(seal.face, -1);
+});
