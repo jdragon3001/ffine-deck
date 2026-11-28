@@ -45,26 +45,29 @@ const chunk = (type, body) => {
   return Buffer.concat([len, tb, crc]);
 };
 
-// `px` is width*height*4 RGBA bytes; `description`, when given, is stored as hidden UTF-8 text.
-export function encodePng(width, height, px, description = '') {
+// `px` is width*height*4 RGBA bytes; `text` is hidden UTF-8 text: a string (stored as Description) or
+// { keyword: text } for several, e.g. { Title, Description }.
+export function encodePng(width, height, px, text = '') {
+  const texts = Object.entries(typeof text === 'string' ? { Description: text } : text).filter(([, v]) => v);
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
   const raw = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) px.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
-    ...(description ? [chunk('iTXt', Buffer.concat([Buffer.from('Description\0\0\0\0\0', 'latin1'), Buffer.from(description, 'utf8')]))] : []),
+    ...texts.map(([k, v]) => chunk('iTXt', Buffer.concat([Buffer.from(`${k}\0\0\0\0\0`, 'latin1'), Buffer.from(v, 'utf8')]))),
     chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-// The hidden description encodePng stored, or ''.
-export function pngDescription(buf) {
+// The hidden text encodePng stored under `keyword`, or ''.
+export function pngText(buf, keyword) {
   for (let pos = 8; pos < buf.length;) {
     const len = buf.readUInt32BE(pos), type = buf.toString('ascii', pos + 4, pos + 8);
     if (type === 'iTXt') {
       const body = buf.subarray(pos + 8, pos + 8 + len);
-      if (body.toString('latin1', 0, 12) === 'Description\0') return body.subarray(16).toString('utf8');
+      if (body.toString('latin1', 0, keyword.length + 1) === `${keyword}\0`) return body.subarray(keyword.length + 5).toString('utf8');
     }
     pos += 12 + len;
   }
   return '';
 }
+export const pngDescription = buf => pngText(buf, 'Description');

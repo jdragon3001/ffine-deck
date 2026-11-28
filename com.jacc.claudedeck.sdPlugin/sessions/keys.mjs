@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
 import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
 import { logoFor } from './logos.mjs';
-import { keyImage } from './key-image.mjs';
+import { keyImage, labelColor } from './key-image.mjs';
+import { textImage } from './text.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
 import { newFace, startNew } from './launcher.mjs';
 
@@ -60,17 +61,18 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       const top = mostUrgent(list, seen);
       const state = top ? shownState(top, seen[top.id]) : 'empty';
       if (result.more?.context === key.context) {
-        faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null }), title: `+${result.more.count} more` });
+        const title = `+${result.more.count} more`;
+        faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null, title }), title });
       } else if (top) {
         // A chat has no repo, so its key reads the chat's own title.
         const own = top.where === 'chat' ? top.title.slice(0, 18) : label(top.project, config.nicknames);
         const name = (config.names?.[top.id] || own) + (list.length > 1 ? ` ×${list.length}` : '');
         const look = { state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
           logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
-        faces.set(key.context, { image: face(look), title: name, look });
+        faces.set(key.context, { image: face({ ...look, title: name }), title: name, look: { ...look, title: name } });
       } else {
         faces.set(key.context, key.folder
-          ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)) }), title: label(key.folder, config.nicknames) }
+          ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)), title: label(key.folder, config.nicknames) }), title: label(key.folder, config.nicknames) }
           : { image: face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null }), title: '' });
       }
     }
@@ -108,12 +110,13 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   const colorOf = repo => config.colors?.[repo] ?? config.keyColor ?? null;
 
   const drawn = new Map(); // what a face shows -> PNG data URL
+  // `title` is the key's name: drawn into the image, in a colour that stands out from the key.
   function face({ logo, ...look }) {
     const image = logo ? logoFor(logo[0], logo[1], config.logos) : null;
     const key = JSON.stringify([look, logo, image ? config.logos?.[logo[1]] ?? logo[0] : null]);
     if (!drawn.has(key)) {
       if (drawn.size > 500) drawn.clear();
-      drawn.set(key, keyImage({ ...look, logo: image }));
+      drawn.set(key, keyImage({ ...look, logo: image, label: textImage(look.title, labelColor(look)) }));
     }
     return drawn.get(key);
   }
@@ -128,7 +131,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       const last = painted.get(context);
       if (holds.has(context)) continue; // the hold animation owns this key until it is let go
       if (last?.image !== image) deck.setImage(context, image);
-      if (last?.title !== title) deck.setTitle(context, title);
+      if (!last) deck.setTitle(context, ''); // the name is in the image; the app's own white title would cover it
       painted.set(context, { image, title });
     }
   }

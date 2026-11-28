@@ -88,12 +88,16 @@ function TextField({ value, onSave, ...props }) {
 }
 
 // A round colour swatch; saves a moment after you stop dragging in the picker.
+// With a colour of its own set, a Reset button beside it goes back to the default.
 function Swatch({ value, fallback, onSave, label }) {
   const [draft, setDraft] = useState(value ?? fallback ?? DEFAULT_KEY);
   const timer = useRef();
   useEffect(() => { setDraft(value ?? fallback ?? DEFAULT_KEY); }, [value, fallback]);
-  return <input type="color" className="swatch" aria-label={label} title={label} value={draft}
-    onChange={e => { const v = e.target.value; setDraft(v); clearTimeout(timer.current); timer.current = setTimeout(() => onSave(v), 250); }} />;
+  return <span className="swatch-wrap">
+    <input type="color" className="swatch" aria-label={label} title={label} value={draft}
+      onChange={e => { const v = e.target.value; setDraft(v); clearTimeout(timer.current); timer.current = setTimeout(() => onSave(v), 250); }} />
+    {value ? <button className="ghost small" aria-label={`Reset ${label.toLowerCase()}`} onClick={() => { clearTimeout(timer.current); onSave(null); }}>Reset</button> : null}
+  </span>;
 }
 
 // Flips at once on click; the saved value takes over again once the save comes back.
@@ -166,7 +170,6 @@ function RepoRow({ repo, config, save, logoSrc, refresh }) {
       onSave={v => save({ colors: withKey(config.colors ?? {}, repo, v) })} />
     <Menu items={[
       config.logos?.[repo] && ['Reset logo', async () => { await post('/api/logo', { repo, data: null }); refresh(); }],
-      color && ['Reset colour', () => save({ colors: withKey(config.colors ?? {}, repo, null) })],
     ]} />
   </div>;
 }
@@ -255,7 +258,6 @@ function Inspector({ selected, state, save, logoSrc, refresh }) {
         <Swatch value={config.emptyColors?.[key.context]} fallback={config.emptyColor} label="Colour of this empty key"
           onSave={v => save({ emptyColors: withKey(config.emptyColors ?? {}, key.context, v) })} />
         <small>{config.emptyColors?.[key.context] ? 'Its own colour while it is empty' : 'Uses the empty key colour'}</small>
-        <Menu items={[config.emptyColors?.[key.context] && ['Reset colour', () => save({ emptyColors: withKey(config.emptyColors ?? {}, key.context, null) })]]} />
       </div></div>}
     {key && <label className="field"><span>Pin to a folder</span>
       <TextField name="pin" value={config.pins[key.context] ?? ''} placeholder="Takes the next session" list="folders"
@@ -290,7 +292,6 @@ function Deck({ preview, state, selected, onSelect }) {
         aria-label={`Key row ${c.row + 1}, column ${c.column + 1}${c.title ? `: ${c.title}` : ''}`}
         onClick={() => onSelect(on ? null : c)}>
         {c.image && <img src={c.image} alt="" />}
-        {c.title && <span className="key-title">{c.title}</span>}
         {c.pinned && <span className="pin-badge" title="Pinned">●</span>}
       </button>;
     })}
@@ -389,13 +390,11 @@ function App() {
             <small>Keys with no session. Click an empty key above to colour just that one.</small></span>
             <span className="inline" id="empty-color">
               <Swatch value={config.emptyColor} fallback="#0e0e11" label="Colour of every empty key" onSave={v => save({ emptyColor: v })} />
-              <Menu items={[config.emptyColor && ['Reset colour', () => save({ emptyColor: null })]]} />
             </span></div>
           <div className="row"><span className="grow"><span className="name">Key colour</span>
             <small>Every key's background; a repo's own colour beats it. Needs-you and done keep red and green.</small></span>
             <span className="inline" id="key-color">
               <Swatch value={config.keyColor} label="Key colour for every key" onSave={v => save({ keyColor: v })} />
-              <Menu items={[config.keyColor && ['Reset colour', () => save({ keyColor: null })]]} />
             </span></div>
         </div>
       </section>
@@ -475,6 +474,17 @@ function Picker() {
   const [pick, setPick] = useState(0); // index into the repo choices; 0 is "No repo"
   const [filter, setFilter] = useState('');
   const [done, setDone] = useState(false);
+  // The window is only as big as the picker: a small dialog in the middle of the screen.
+  const box = useRef();
+  useEffect(() => {
+    if (!box.current) return;
+    const w = 440, chromeH = window.outerHeight - window.innerHeight;
+    const h = Math.min(box.current.scrollHeight + chromeH, screen.availHeight - 80);
+    try {
+      window.resizeTo(w, h);
+      window.moveTo(Math.round(screen.availLeft + (screen.availWidth - w) / 2), Math.round(screen.availTop + (screen.availHeight - h) / 3));
+    } catch {}
+  });
   useEffect(() => {
     fetch('/api/repos').then(r => r.json()).then(j => { setRepos(j.repos); if (j.repos.length) setPick(1); });
     fetch('/api/state').then(r => r.json()).then(j => setConfig(j.config));
@@ -503,7 +513,7 @@ function Picker() {
   });
   const repoName = r => r.split('/').filter(Boolean).pop();
   if (done) return <div className="picker"><p className="muted picker-done">Starting…</p></div>;
-  return <div className="picker">
+  return <div className="picker" ref={box}>
     <header className="picker-head"><img src="/logo.svg" alt="" /><h1>{preset ? `New ${KINDS.find(([v]) => v === preset)[1]} session` : 'Start something new'}</h1></header>
     {!preset && <div className="kinds" role="radiogroup" aria-label="What to start">
       {KINDS.map(([v, label, tool], i) => <button key={v} role="radio" aria-checked={kind === v} className={`kind${kind === v ? ' on' : ''}`} onClick={() => setKind(v)}>

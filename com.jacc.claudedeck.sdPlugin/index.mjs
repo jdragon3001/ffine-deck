@@ -23,7 +23,7 @@ function paintNew(context) {
   if (shown.get(context) === title + image) return;
   shown.set(context, title + image);
   deck.setImage(context, image);
-  deck.setTitle(context, title);
+  deck.setTitle(context, ''); // the name is drawn into the image
 }
 setInterval(() => { for (const context of newKeys.keys()) paintNew(context); }, 1000).unref();
 

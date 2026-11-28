@@ -7,7 +7,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { pngDescription } from '../sessions/png.mjs';
+import { pngDescription, pngText } from '../sessions/png.mjs';
 
 const INDEX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.mjs');
 const SESSION = 'com.jacc.claudedeck.session';
@@ -71,7 +71,8 @@ export async function startDeck({ sessions = [], config, seen, autoKeys = 5, key
     clock: () => Number(fs.readFileSync(clockFile, 'utf8')),
     png: context => Buffer.from((images.get(context) ?? ',').split(',')[1], 'base64'),
     // the key's title (what the app draws under the image), then the session title hidden in its PNG
-    texts: context => [titles.get(context) ?? '', ...(images.get(context) ? [pngDescription(deck.png(context))] : [])]
+    // A key's name is drawn into its image and kept there as text (Title); the session's own title is Description.
+    texts: context => [titles.get(context) ?? '', ...(images.get(context) ? [pngText(deck.png(context), 'Title'), pngDescription(deck.png(context))] : [])]
       .flatMap(t => t.split(/ ×\d+$/).filter(Boolean)),
     async press(context, ms = 100) { send('keyDown', context); await sleep(ms); send('keyUp', context); },
     async until(check, what = 'condition') {

@@ -15,8 +15,8 @@ const LOOK = {
   new:     { bg: [23, 23, 27],  logo: 1 },
 };
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-const SCRIM_TOP = 92;
 const WIPE_EDGE = [255, 59, 71];
+const LABEL_BASE = 136; // the bottom of the name's box, 8 px above the key's edge
 // Relative luminance (0 black .. 1 white) of an sRGB colour.
 const luminance = rgb => {
   const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -35,12 +35,20 @@ const inCloud = (x, y) => Math.max(inCircle(x, y, 17, 22, 5), inCircle(x, y, 25,
 
 // `logo` is a decoded PNG ({ width, height, at }), drawn scaled into a rounded square.
 // `description` is stored hidden in the PNG (the session's title, for tests and screen readers); it is never drawn.
+// The colour a key's name is drawn in: dark grey on a light key, white on a dark one.
+export function labelColor({ state = 'empty', bg = null } = {}) {
+  const look = LOOK[state] ?? LOOK.empty;
+  const fill = bg && !['blocked', 'done'].includes(state) ? hexRgb(bg) : look.bg;
+  return luminance(fill) > 0.45 ? '#1d1d1f' : '#ffffff';
+}
+
+// `label` is the key's name drawn as an image (see text.mjs), placed along the bottom; `title` is that
+// name as text, stored hidden in the PNG beside `description`.
 // `wipe` (0..1) clears the key from the bottom up while it is held to hide its session.
-export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', bg = null, wipe = 0 } = {}) {
+export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', title = '', label = null, bg = null, wipe = 0 } = {}) {
   const base = LOOK[state] ?? LOOK.empty;
   const look = bg && !['blocked', 'done'].includes(state) ? { ...base, bg: hexRgb(bg) } : base;
   const px = Buffer.alloc(SIZE * SIZE * 4);
-  const scrim = luminance(look.bg) > 0.45;
   const blend = (i, [r, g, b], a) => {
     if (a <= 0) return;
     px[i] = px[i] * (1 - a) + r * a; px[i + 1] = px[i + 1] * (1 - a) + g * a; px[i + 2] = px[i + 2] * (1 - a) + b * a;
@@ -69,8 +77,13 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
       if (look.border) blend(i, look.border, bg - inRoundRect(x, y, 6, 6, SIZE - 6, SIZE - 6, 15));
       if (look.dot) blend(i, look.dot, inCircle(x, y, 124, 20, 9) * (blink ? 0.3 : 1));
       if (cloud) blend(i, [255, 255, 255], inCloud(x, y) * 0.75);
-      // The app draws the name in white along the bottom; on a light key a dark band keeps it readable.
-      if (scrim && y >= SCRIM_TOP) blend(i, [0, 0, 0], bg * 0.62 * ((y - SCRIM_TOP) / (SIZE - SCRIM_TOP)) ** 0.7);
+      if (label) {
+        const lx = x - Math.round((SIZE - label.width) / 2), ly = y - (LABEL_BASE - label.height);
+        if (lx >= 0 && ly >= 0 && lx < label.width && ly < label.height) {
+          const p = label.at(lx, ly);
+          blend(i, p, p[3] / 255);
+        }
+      }
       if (wipe > 0) {
         const edge = SIZE * (1 - wipe) - (y + 0.5); // > 0 above the wipe line
         blend(i, LOOK.empty.bg, Math.min(1, Math.max(0, 0.5 - edge)));
@@ -78,5 +91,5 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
       }
     }
   }
-  return 'data:image/png;base64,' + encodePng(SIZE, SIZE, px, description).toString('base64');
+  return 'data:image/png;base64,' + encodePng(SIZE, SIZE, px, { Title: title, Description: description }).toString('base64');
 }

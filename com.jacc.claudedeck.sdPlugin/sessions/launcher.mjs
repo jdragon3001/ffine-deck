@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { readConfig } from './store.mjs';
 import { launch } from './jump.mjs';
-import { keyImage } from './key-image.mjs';
+import { keyImage, labelColor } from './key-image.mjs';
+import { textImage } from './text.mjs';
 import { logoFor } from './logos.mjs';
 
 // kind -> [the tool whose logo it shows, the key's title]
@@ -49,7 +50,8 @@ const logoOf = kind => (kind === 'ask' ? bot : logoFor(NEW_LOOK[kind]?.[0] ?? 'c
 const faces = new Map(); // kind + colour -> PNG
 export function newFace(kind, bg = null) {
   const key = `${kind}|${bg}`;
-  if (!faces.has(key)) faces.set(key, keyImage({ state: 'new', logo: logoOf(kind), plus: true, bg }));
+  const title = NEW_LOOK[kind]?.[1] ?? 'New';
+  if (!faces.has(key)) faces.set(key, keyImage({ state: 'new', logo: logoOf(kind), plus: true, bg, title, label: textImage(title, labelColor({ state: 'new', bg })) }));
   return { image: faces.get(key), title: NEW_LOOK[kind]?.[1] ?? 'New' };
 }
 
@@ -58,7 +60,7 @@ const CHROME = process.env.DECK_CHROME ?? '/Applications/Google Chrome.app';
 
 // The picker: a small window with no browser bar (Chrome's app mode), or a browser tab without Chrome.
 export function openPicker(url) {
-  const args = fs.existsSync(CHROME) ? ['-na', CHROME, '--args', `--app=${url}`, '--window-size=460,620'] : [url];
+  const args = fs.existsSync(CHROME) ? ['-na', CHROME, '--args', `--app=${url}`, '--window-size=440,520'] : [url];
   execFile(OPENER, args, () => {});
 }
 
