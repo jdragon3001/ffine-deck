@@ -10,11 +10,34 @@ const { execFile } = require('child_process');
 const DECK_DIR = path.join(os.homedir(), '.claude', 'deck');
 const REQUEST = path.join(DECK_DIR, 'focus.json');
 
-// macOS: re-opening this window's folder or workspace brings this exact window to the front.
-function raiseWindow() {
+// Brings this one window to the front. Activating VS Code as a whole (e.g. re-opening the folder) also
+// brings forward whichever VS Code window was active last, so instead this window is raised within VS
+// Code first (System Events AXRaise, by its title, which ends in " — <workspace name>"), then VS Code is
+// activated without its other windows. That needs Accessibility permission for VS Code; without it,
+// re-opening the folder still brings this window forward, along with the last active one.
+const RAISE = `ObjC.import('AppKit');
+function run(argv) {
+  const name = argv[0];
+  const code = Application('System Events').processes.whose({ bundleIdentifier: 'com.microsoft.VSCode' })[0];
+  const win = code.windows().find(w => { const t = w.name(); return t === name || t.endsWith(' \u2014 ' + name) || t.includes(' \u2014 ' + name + ' \u2014'); });
+  if (!win) return 'none';
+  win.attributes.byName('AXMain').value = true; // the window VS Code brings forward when activated
+  win.actions.byName('AXRaise').perform();
+  $.NSRunningApplication.runningApplicationsWithBundleIdentifier('com.microsoft.VSCode').firstObject
+    .activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+  return 'raised';
+}`;
+function reopenFolder() {
   const target = vscode.workspace.workspaceFile?.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const app = path.resolve(vscode.env.appRoot, '..', '..', '..'); // .../Visual Studio Code.app
   if (target) execFile('/usr/bin/open', ['-a', app, target], () => {});
+}
+function raiseWindow() {
+  const name = vscode.workspace.name;
+  if (!name) return reopenFolder();
+  execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', RAISE, name], { timeout: 5000 }, (err, out) => {
+    if (err || !String(out).startsWith('raised')) reopenFolder();
+  });
 }
 
 async function ownTerminal(ancestors) {
