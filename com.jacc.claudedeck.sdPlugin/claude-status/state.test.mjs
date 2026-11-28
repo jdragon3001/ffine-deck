@@ -46,3 +46,21 @@ test('a turn the person starts goes working then done; a turn background work wa
   assert.equal(stuck.state, 'blocked');
   assert.equal(run(stuck, [ev('PostToolUse'), ev('Stop')]).state, 'done');
 });
+
+test('subagents keep a list per session: started, stopped, and cleared when a turn ends with none running', async () => {
+  const { step } = await import('./state.mjs');
+  const ev = (hook_event_name, extra = {}) => ({ hook_event_name, ...extra });
+  let r = { state: 'working', turn: 'user' };
+  const apply = e => { const c = step(r, e); r = { ...r, ...c }; return c; };
+  apply(ev('SubagentStart', { agent_id: 'a1', agent_type: 'general-purpose' }));
+  apply(ev('SubagentStart', { agent_id: 'a2', agent_type: 'general-purpose' }));
+  apply(ev('Stop', { background_tasks: [{ id: 't1', type: 'agent', agent_type: 'general-purpose', status: 'running' }, { id: 't2', type: 'shell' }] }));
+  assert.equal(r.state, 'done'); assert.deepEqual(r.agents, ['a1', 'a2'], 'its turn ended; two subagents still out');
+  apply(ev('SubagentStop', { agent_id: 'a1' }));
+  const last = apply(ev('SubagentStop', { agent_id: 'a2' }));
+  assert.deepEqual(r.agents, []); assert.equal(last.touch, true, 'the last one finishing makes it freshly done');
+  apply(ev('SubagentStart', { agent_id: 'a3' }));
+  apply(ev('UserPromptSubmit', { prompt: 'next' }));
+  apply(ev('Stop', { background_tasks: [{ id: 't9', type: 'shell', command: 'npm run dev' }] }));
+  assert.deepEqual(r.agents, [], 'a turn ending with only shells running clears a stale subagent');
+});

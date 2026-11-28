@@ -51,6 +51,19 @@ export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, 
 // Claude Code sets its entrypoint to sdk-cli, sdk-ts or sdk-py. Terminals say cli; the apps name themselves.
 export const isHeadless = s => /^sdk-/.test(s.jump?.entrypoint ?? '');
 
+// A session whose own turn has ended still shows as working while work it started is running: its
+// subagents (listed on its record by the hook) or headless claude -p runs started from its own process
+// (found by process ancestry). Only the session that started them: another session in the same repo
+// is untouched.
+export function withBackground(sessions) {
+  const busy = sessions.filter(s => isHeadless(s) && (s.state === 'working' || s.state === 'blocked'));
+  return sessions.map(s => {
+    if (isHeadless(s) || s.state === 'working' || s.state === 'blocked') return s;
+    const kids = s.where === 'local' && s.pid ? busy.filter(k => k.pid !== s.pid && k.jump?.ancestors?.includes(s.pid)) : [];
+    return kids.length || s.agents?.length ? { ...s, state: 'working', background: true } : s;
+  });
+}
+
 // A worktree the harness made inside a repo (repo/.claude/worktrees/<step>) counts as that repo.
 export const repoRoot = project => project.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '');
 export const projectName = project => repoRoot(project).split('/').filter(Boolean).pop() || project;

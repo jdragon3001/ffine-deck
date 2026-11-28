@@ -29,7 +29,33 @@ const woken = input => input.hook_event_name === 'UserPromptSubmit' && /^\s*<tas
 
 // From the session's last record and one hook event: { state, turn, touch } (touch: count it as
 // activity, which also relights a pressed done key), 'gone', or null when nothing changes.
+// Subagents a session started (the Agent tool, often left running in the background) are kept as
+// `agents`, by agent_id: added on SubagentStart, removed on SubagentStop (both carry the parent's
+// session id). Stop lists the session's background tasks; with no agent among them the list is cleared,
+// so a missed stop cannot leave a key working forever. Background shells and monitors are not counted.
+function agentsAfter(old, input) {
+  const event = input.hook_event_name, agents = new Set(old.agents ?? []);
+  if (event === 'SubagentStart' && input.agent_id) agents.add(input.agent_id);
+  if (event === 'SubagentStop') agents.delete(input.agent_id);
+  if (event === 'SessionStart') agents.clear();
+  if (event === 'Stop' && Array.isArray(input.background_tasks) && !input.background_tasks.some(t => t?.agent_type != null || /agent|teammate|workflow/i.test(t?.type ?? ''))) agents.clear();
+  return [...agents];
+}
+
 export function step(old, input) {
+  const event0 = input.hook_event_name;
+  if (event0 === 'SubagentStart' || event0 === 'SubagentStop') {
+    const agents = agentsAfter(old, input);
+    // The last one finishing is news: a finished session lights up as done now.
+    const lastDone = event0 === 'SubagentStop' && !agents.length && (old.agents?.length ?? 0) > 0 && old.state === 'done';
+    return { state: old.state ?? 'idle', turn: old.turn ?? null, touch: lastDone, agents };
+  }
+  const result = stepTurn(old, input);
+  if (result && typeof result === 'object') result.agents = agentsAfter(old, input);
+  return result;
+}
+
+function stepTurn(old, input) {
   const next = nextState(input);
   if (next === null || next === 'gone') return next;
   const event = input.hook_event_name;

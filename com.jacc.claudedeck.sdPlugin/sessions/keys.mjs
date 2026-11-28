@@ -4,7 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
-import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
+import { visible, layout, mostUrgent, shownState, label, projectName, withBackground } from './board.mjs';
 import { logoFor } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
@@ -74,7 +74,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     // Keys the dashboard made New keys start something; the rest show sessions.
     for (const key of all.filter(k => launcherOf(k.context))) faces.set(key.context, newFace(launcherOf(key.context), config.keyColor ?? null));
     const placed = all.filter(k => !launcherOf(k.context));
-    const shown = visible(sessions, { now: now(), seen, ...config });
+    const shown = visible(withBackground(sessions), { now: now(), seen, ...config });
     const result = layout(placed, shown, { slots, group: config.order === 'grouped' });
     for (const key of placed) {
       const list = result.assigned.get(key.context) ?? [];

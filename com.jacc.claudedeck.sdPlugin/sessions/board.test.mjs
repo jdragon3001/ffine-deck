@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { visible, layout, mostUrgent, shownState, label } from './board.mjs';
+import { visible, layout, mostUrgent, shownState, label, withBackground } from './board.mjs';
 
 const H = 3600e3;
 const now = 100 * H;
@@ -148,4 +148,15 @@ test('a key set to leave on press stays when pressed while still answering, and 
   const chat = state => s('c', state, 0.1, { tool: 'claude', where: 'chat' });
   assert.equal(visible([chat('working')], opts).length, 1, 'still answering: stays');
   assert.equal(visible([chat('done')], opts).length, 0, 'done: the press removes it');
+});
+
+test('a finished session shows working while its own subagents or headless runs work; another session in the repo does not', () => {
+  const tt = (id, pid, extra = {}) => s(id, 'done', 0.1, { where: 'local', pid, project: '/c/time-tracker', jump: { entrypoint: 'cli', ancestors: [pid, 50] }, ...extra });
+  const builder = (id, state) => s(id, state, 0, { where: 'local', pid: 900 + id.length, jump: { entrypoint: 'sdk-cli', ancestors: [900 + id.length, 400, 100, 50] } });
+  const simple = tt('simple', 200), lead = tt('lead', 100);
+  const out = withBackground([simple, lead, builder('b1', 'working')]);
+  assert.equal(out.find(x => x.id === 'lead').state, 'working', 'its headless builder is working');
+  assert.equal(out.find(x => x.id === 'simple').state, 'done', 'the other time-tracker session is untouched');
+  assert.equal(withBackground([lead, builder('b1', 'done')]).find(x => x.id === 'lead').state, 'done', 'builders finished: done');
+  assert.equal(withBackground([tt('agents', 300, { agents: ['a1'] }), simple]).find(x => x.id === 'agents').state, 'working', 'a subagent still running');
 });

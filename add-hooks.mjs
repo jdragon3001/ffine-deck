@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const TARGETS = [
   { file: path.join('.claude', 'settings.json'), hook: process.argv[2], marker: 'claude-status/hook.mjs',
-    events: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SessionEnd'] },
+    events: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SessionEnd', 'SubagentStart', 'SubagentStop'] },
   { file: path.join('.codex', 'hooks.json'), hook: process.argv[3], marker: 'codex-status/hook.mjs',
     events: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'SessionEnd', 'Interrupt'] },
 ];
