@@ -298,6 +298,20 @@ function Deck({ preview, state, selected, onSelect }) {
   </div>;
 }
 
+// System (follow the Mac), Light or Dark; remembered in this browser.
+function ThemeSwitch() {
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('theme') || 'system'; } catch { return 'system'; } });
+  const choose = t => {
+    setTheme(t);
+    try { t === 'system' ? localStorage.removeItem('theme') : localStorage.setItem('theme', t); } catch {}
+    if (t === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  };
+  return <div className="segmented" role="radiogroup" aria-label="Appearance">
+    {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, label]) =>
+      <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? 'on' : ''} onClick={() => choose(v)}>{label}</button>)}
+  </div>;
+}
+
 function App() {
   const [state, setState] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -353,7 +367,7 @@ function App() {
     <main>
       <header>
         <div><h1>Deck setup</h1><p className="sub">Every agent session, one key each.</p></div>
-        <span id="status" className={`pill ${status[1]}`}>{status[0]}</span>
+        <div className="inline"><ThemeSwitch /><span id="status" className={`pill ${status[1]}`}>{status[0]}</span></div>
       </header>
 
       <section className="block" id="sec-deck">

@@ -5,15 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Agent Deck</title>
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
   <style>
+    /* Dark by default; light when the Mac is in light mode, unless the page's switch says otherwise
+       (data-theme on <html>). The picture of the deck stays dark: it is the device. */
     :root {
       --bg: #08090a; --panel: #0f1012; --raised: #17181b; --hover: #1d1e22;
-      --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.12);
+      --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.12); --line-hover: rgba(255,255,255,.2);
       --text: #f7f8f8; --muted: #8a8f98; --faint: #62666d;
       --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.18);
+      --seg-on: #2a2b31; --switch-off: #2a2b30; --menu: #1a1b1f; --shadow: rgba(0,0,0,.7);
       --green: #2fd36b; --red: #ff3b47;
       color-scheme: dark;
     }
+    @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f6f6f7; --panel: #ffffff; --raised: #f3f3f5; --hover: #ebebee;
+      --line: rgba(0,0,0,.08); --line-strong: rgba(0,0,0,.14); --line-hover: rgba(0,0,0,.24);
+      --text: #17171a; --muted: #5f636b; --faint: #8b8f97;
+      --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.14);
+      --seg-on: #ffffff; --switch-off: #d6d7dc; --menu: #ffffff; --shadow: rgba(16,18,27,.14);
+      color-scheme: light; } }
+    :root[data-theme="light"] { --bg: #f6f6f7; --panel: #ffffff; --raised: #f3f3f5; --hover: #ebebee;
+      --line: rgba(0,0,0,.08); --line-strong: rgba(0,0,0,.14); --line-hover: rgba(0,0,0,.24);
+      --text: #17171a; --muted: #5f636b; --faint: #8b8f97;
+      --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.14);
+      --seg-on: #ffffff; --switch-off: #d6d7dc; --menu: #ffffff; --shadow: rgba(16,18,27,.14);
+      color-scheme: light; }
     * { box-sizing: border-box; }
     html, body { background: var(--bg); }
     body { margin: 0; color: var(--text); font: 13px/1.5 "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -89,7 +105,7 @@
     input[type=text], select { height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--raised);
       outline: none; min-width: 0; transition: border-color .12s, box-shadow .12s; }
     input[type=text]::placeholder { color: var(--faint); }
-    input[type=text]:hover, select:hover { border-color: rgba(255,255,255,.2); }
+    input[type=text]:hover, select:hover { border-color: var(--line-hover); }
     input[type=text]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     select { appearance: none; padding-right: 28px; cursor: pointer; flex: none;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5'/%3E%3C/svg%3E");
@@ -101,7 +117,7 @@
     button.danger:hover { color: var(--red); }
     .segmented { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); flex: none; }
     .segmented button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 500; white-space: nowrap; }
-    .segmented button.on { background: #2a2b31; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+    .segmented button.on { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 2px var(--shadow); }
 
     .swatch-wrap { display: inline-flex; align-items: center; gap: 4px; }
     button.ghost.small { height: 24px; padding: 0 8px; font-size: 12px; }
@@ -118,7 +134,7 @@
     .source > select { order: 2; }
     .source > label.bare > input { order: 3; }
     .source select:disabled { opacity: .4; cursor: default; }
-    input[type=checkbox] { appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 999px; background: #2a2b30; position: relative; cursor: pointer; transition: background .15s; }
+    input[type=checkbox] { appearance: none; flex: none; width: 30px; height: 18px; margin: 0; border-radius: 999px; background: var(--switch-off); position: relative; cursor: pointer; transition: background .15s; }
     input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
     input[type=checkbox]:checked { background: var(--accent); }
     input[type=checkbox]:checked::after { transform: translateX(12px); }
@@ -127,7 +143,7 @@
     .menu { position: relative; flex: none; }
     .menu-spacer { width: 28px; flex: none; }
     .menu-pop { position: absolute; right: 0; top: 32px; z-index: 10; min-width: 150px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px;
-      background: #1a1b1f; box-shadow: 0 12px 30px -8px rgba(0,0,0,.7); }
+      background: var(--menu); box-shadow: 0 12px 30px -8px var(--shadow); }
     .menu-pop button { display: block; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; text-align: left; }
     .menu-pop button:hover { background: var(--hover); }
 
@@ -136,7 +152,7 @@
     .repo-name { flex: 0 0 180px; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .repo input[type=text] { flex: 1 1 auto; }
     .tile { position: relative; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 9px; overflow: hidden; cursor: pointer;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); transition: box-shadow .12s, transform .12s; }
+      box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow .12s, transform .12s; }
     .tile.big { width: 64px; height: 64px; border-radius: 14px; }
     .tile img { position: absolute; inset: 18%; width: 64%; height: 64%; object-fit: contain; border-radius: 22%; }
     .tile-hint { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; font-weight: 600; opacity: 0; transition: opacity .12s; }

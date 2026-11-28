@@ -206,3 +206,16 @@ test('pressed along its row, the dog runs straight there, behind keys with sessi
   assert.ok(hidden, 'out of sight behind the session key');
   assert.equal(pet.at, 'c');
 });
+
+test('on its way, the gecko goes edge to edge, never through the middle of a key it is only passing', () => {
+  const rand = seeded(4);
+  // a -> b along the row, then up from b to c: at b it should go from where it comes in straight to the wall.
+  const world = { keys: [spot('a', 1, 0), spot('b', 1, 1), spot('c', 0, 1)] }, pet = createPet('gecko', rand);
+  stand(pet, world, rand, 'a', 40);
+  press(pet, world, 'c');
+  const middleOfB = PITCH + (144 - 64) / 2;
+  let throughMiddle = false;
+  untilSettled(pet, world, rand, () => { if (pet.at === 'b' && pet.orient === 'floor' && Math.abs(pet.x - middleOfB) < 2 && pet.act?.type === 'move' && Math.abs(pet.act.to.x - middleOfB) < 2) throughMiddle = true; });
+  assert.ok(!throughMiddle, 'no stop in the middle of b');
+  assert.equal(pet.at, 'c');
+});

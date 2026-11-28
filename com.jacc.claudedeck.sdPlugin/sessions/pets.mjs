@@ -463,9 +463,9 @@ for (const [pet, f] of Object.entries(FRAMES)) {
   f.jump = f.walk3;
   f.bob = lift(f.sit, 2);
 }
-// The dog's gallop: stretched out (front legs reaching, back legs pushing), then bunched up. It leaps
-// stretched out and lands bunched, front paws first.
-FRAMES.dog.run1 = [
+// The dog's gallop, four frames: its head and body stay put (rows 0-9) while slim legs stretch out,
+// gather under its belly, push off and reach forward.
+const DOG_BODY = [
   '................',
   '...........kkkk.',
   '..........kwwwwk',
@@ -476,27 +476,11 @@ FRAMES.dog.run1 = [
   '...kwwbbbwwwwwk.',
   '...kwbbbbbwwwwk.',
   '...kwwbbbwwwwwk.',
-  '..kwkkkkkkkkkwk.',
-  '.kwk.........kwk',
-  'kwk...........kw',
-  '................',
 ];
-FRAMES.dog.run2 = [
-  '................',
-  '...........kkkk.',
-  '..........kwwwwk',
-  '.k.......kbkwewk',
-  'kbk......kbkwwwn',
-  '.kbk.....kbkwwwk',
-  '..kbkkkkkkkkwppk',
-  '...kwwbbbwwwwwk.',
-  '...kwbbbbbwwwwk.',
-  '...kwwbbbwwwwwk.',
-  '....kkwkkkkwkk..',
-  '.....kwk..kwk...',
-  '.....kwk..kwk...',
-  '................',
-];
+FRAMES.dog.run1 = [...DOG_BODY, '...kwkkkkkkkwk..', '..kw.......kw...', '.kw.........kw..', '.k...........kk.']; // stretched
+FRAMES.dog.run2 = [...DOG_BODY, '....kwkkkkkwk...', '.....kw...kw....', '......kw.kw.....', '.......k.k......']; // gathered
+FRAMES.dog.run3 = [...DOG_BODY, '....kwkkkkkkwk..', '....kw.....kw...', '...kw.....kw....', '...k......k.....']; // pushing off
+FRAMES.dog.run4 = [...DOG_BODY, '....kwkkkkkkwk..', '.....kw.....kw..', '.....kw......kw.', '.....k........k.']; // reaching
 // A real leap tilts: rising, the front is up and the back legs trail; coming down, the front legs reach
 // for the ground and the back end is up. Both are the stretched gallop frame, tilted (each column moved
 // up or down by its distance from the middle, kept inside the 14 rows).

@@ -27,7 +27,7 @@ const CURIOUS_GAP = 1500;
 
 // px per ms for each way of moving, and ms per animation frame
 const SPEED = { walk: 0.028, run: 0.06, crawl: 0.022, climb: 0.02, roll: 0.032, jet: 0.07 };
-const FRAME_MS = { walk: 130, run: 110, crawl: 150, climb: 150, roll: 120, jet: 90 };
+const FRAME_MS = { walk: 130, run: 95, crawl: 150, climb: 150, roll: 120, jet: 90 };
 const GAIT = { cat: 'walk', dog: 'run', gecko: 'crawl', robot: 'roll' };
 
 const pick = (rand, list) => list[Math.floor(rand() * list.length) % list.length];
@@ -126,7 +126,7 @@ function geckoPerch(rand, k, orient) {
   const r = rand();
   if (r < 0.35) { const side = orient === 'wallL' ? 'wallL' : 'wallR'; return { orient: side, p: oy(k) + between(rand, INSET + 6, GROUND - PW - 6) }; }
   if (r < 0.65) return { orient: 'ceiling', p: ox(k) + between(rand, INSET, KEY - PW - INSET) };
-  return { orient: 'floor', p: homeX(k) };
+  return { orient: 'floor', p: ox(k) + between(rand, INSET, KEY - PW - INSET) };
 }
 
 // Along `path` from wherever it is: rows along the floor or ceiling it is on (through the gap), rows
@@ -136,16 +136,23 @@ function geckoTravel(pet, path, goal = null) {
   let s = { orient: pet.orient, x: pet.x, y: pet.y };
   const acts = [];
   const push = r => { acts.push(...r.acts); s = r.state; };
+  // Each step ends at the edge where the next one starts (never the middle of a key on the way); only
+  // the last key gets a perch.
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
+    const a = path[i - 1], b = path[i], next = path[i + 1];
     if (a.row === b.row) {
-      if (s.orient !== 'floor' && s.orient !== 'ceiling') push(geckoWithin(s, a, 'floor', s.x));
-      const to = SURF[s.orient](b).at(homeX(b));
+      if (s.orient !== 'floor' && s.orient !== 'ceiling') push(geckoWithin(s, a, s.y < oy(a) + KEY / 2 - PW / 2 ? 'ceiling' : 'floor', s.x));
+      const S = SURF[s.orient](b), right = b.column > a.column;
+      // Just inside the key it comes into, or across it to the far edge if the row goes on.
+      const to = S.at(next && next.row === b.row ? (right ? S.hi : S.lo) : (right ? S.lo : S.hi));
       acts.push({ type: 'move', to, gait: 'crawl', key: b.context });
       s = { orient: s.orient, ...to };
     } else {
-      if (!s.orient.startsWith('wall')) push(geckoWithin(s, a, s.x > ox(a) + KEY / 2 - PW / 2 ? 'wallR' : 'wallL', b.row < a.row ? SURF.wallR(a).lo : SURF.wallR(a).hi));
-      const to = SURF[s.orient](b).at((SURF[s.orient](b).lo + SURF[s.orient](b).hi) / 2);
+      const down = b.row > a.row;
+      if (!s.orient.startsWith('wall')) push(geckoWithin(s, a, s.x > ox(a) + KEY / 2 - PW / 2 ? 'wallR' : 'wallL', down ? SURF.wallR(a).hi : SURF.wallR(a).lo));
+      const S = SURF[s.orient](b);
+      // Just over the edge into the next key, or on to its far end if the climb goes on.
+      const to = S.at(next && next.column === b.column && next.row !== b.row ? (down ? S.hi : S.lo) : (down ? S.lo : S.hi));
       acts.push({ type: 'move', to, gait: 'climb', key: b.context });
       s = { orient: s.orient, ...to };
     }
@@ -427,7 +434,7 @@ function pose(pet) {
   if (pet.mode === 'sleep') return Math.floor(pet.t / 1300) % 2 ? 'sleep2' : 'sleep1';
   if (a?.type === 'move') {
     const n = Math.floor(pet.clock / (FRAME_MS[a.gait] ?? 130));
-    if (a.gait === 'run') return n % 2 ? 'run2' : 'run1';
+    if (a.gait === 'run') return `run${1 + (n % 4)}`;
     if (a.gait === 'jet') return n % 2 ? 'jet2' : 'jet1';
     return `walk${1 + (n % 4)}`;
   }
