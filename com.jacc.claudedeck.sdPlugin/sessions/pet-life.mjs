@@ -26,8 +26,8 @@ const NAP_AFTER = 4 * 60e3;
 const CURIOUS_GAP = 1500;
 
 // px per ms for each way of moving, and ms per animation frame
-const SPEED = { walk: 0.028, run: 0.085, crawl: 0.022, climb: 0.02, roll: 0.032, jet: 0.07 };
-const FRAME_MS = { walk: 130, run: 90, crawl: 150, climb: 150, roll: 120, jet: 90 };
+const SPEED = { walk: 0.028, run: 0.06, crawl: 0.022, climb: 0.02, roll: 0.032, jet: 0.07 };
+const FRAME_MS = { walk: 130, run: 110, crawl: 150, climb: 150, roll: 120, jet: 90 };
 const GAIT = { cat: 'walk', dog: 'run', gecko: 'crawl', robot: 'roll' };
 
 const pick = (rand, list) => list[Math.floor(rand() * list.length) % list.length];
@@ -84,23 +84,94 @@ function route(pet, world, from, goal, limit = 6) {
   return null;
 }
 
-// Back down to the floor of its key from a wall or the ceiling (the gecko's climbing).
-function toFloor(pet, k) {
-  if (pet.orient === 'floor' || !k) return [];
+// The gecko's surfaces in a key, each a line its sprite box moves along: the floor and ceiling (by x), and
+// the two walls (by y). Corners join the floor and ceiling to each wall.
+const SURF = {
+  floor:   k => ({ at: p => ({ x: p, y: floorY(k) }), lo: ox(k) + INSET, hi: ox(k) + KEY - PW - INSET }),
+  ceiling: k => ({ at: p => ({ x: p, y: oy(k) + INSET }), lo: ox(k) + INSET, hi: ox(k) + KEY - PW - INSET }),
+  wallR:   k => ({ at: p => ({ x: ox(k) + KEY - PH - INSET, y: p }), lo: oy(k) + INSET, hi: oy(k) + GROUND - PW }),
+  wallL:   k => ({ at: p => ({ x: ox(k) + INSET, y: p }), lo: oy(k) + INSET, hi: oy(k) + GROUND - PW }),
+};
+const along = orient => (orient === 'floor' || orient === 'ceiling' ? 'x' : 'y');
+const CORNERS = { // [surface A, its end, surface B, its end]
+  'floor>wallR': ['hi', 'hi'], 'floor>wallL': ['lo', 'hi'], 'ceiling>wallR': ['hi', 'lo'], 'ceiling>wallL': ['lo', 'lo'],
+  'wallR>floor': ['hi', 'hi'], 'wallL>floor': ['hi', 'lo'], 'wallR>ceiling': ['lo', 'hi'], 'wallL>ceiling': ['lo', 'lo'],
+};
+
+// From state s (orient, x, y, in key k) to surface `goal` at position p in the same key: along the surface
+// to a corner, round it, and on. Returns the actions and the new state.
+function geckoWithin(s, k, goal, p) {
   const acts = [];
-  const right = pet.orient !== 'wallL';
-  const wallX = right ? ox(k) + KEY - PH - INSET : ox(k) + INSET;
-  if (pet.orient === 'ceiling') {
-    acts.push({ type: 'move', to: { x: ox(k) + KEY - PW - INSET, y: oy(k) + INSET }, gait: 'crawl' });
-    acts.push({ type: 'orient', orient: 'wallR', up: false, at: { x: wallX, y: oy(k) + INSET } });
+  const order = s.orient === goal ? [goal]
+    : CORNERS[`${s.orient}>${goal}`] ? [s.orient, goal]
+    : s.orient === 'floor' || s.orient === 'ceiling' ? [s.orient, s.x > ox(k) + KEY / 2 - PW / 2 ? 'wallR' : 'wallL', goal]
+    : [s.orient, 'floor', goal];
+  let cur = { ...s };
+  for (let i = 0; i < order.length - 1; i++) {
+    const A = order[i], B = order[i + 1], [endA, endB] = CORNERS[`${A}>${B}`];
+    const to = SURF[A](k).at(SURF[A](k)[endA]);
+    acts.push({ type: 'move', to, gait: A === 'floor' || A === 'ceiling' ? 'crawl' : 'climb' });
+    const at = SURF[B](k).at(SURF[B](k)[endB]);
+    acts.push({ type: 'orient', orient: B, up: B.startsWith('wall') ? endB === 'hi' : undefined, at });
+    cur = { orient: B, ...at };
   }
-  acts.push({ type: 'move', to: { x: wallX, y: oy(k) + GROUND - PW }, gait: 'climb' });
-  acts.push({ type: 'orient', orient: 'floor', at: { x: right ? ox(k) + KEY - PW - INSET : ox(k) + INSET, y: floorY(k) } });
+  const S = SURF[goal](k), q = Math.min(S.hi, Math.max(S.lo, p ?? (S.lo + S.hi) / 2));
+  const to = S.at(q);
+  acts.push({ type: 'move', to, gait: goal === 'floor' || goal === 'ceiling' ? 'crawl' : 'climb' });
+  return { acts, state: { orient: goal, ...to } };
+}
+
+// Where a gecko settles on arriving: perched on a wall, hanging from the ceiling, or on the floor.
+function geckoPerch(rand, k, orient) {
+  const r = rand();
+  if (r < 0.35) { const side = orient === 'wallL' ? 'wallL' : 'wallR'; return { orient: side, p: oy(k) + between(rand, INSET + 6, GROUND - PW - 6) }; }
+  if (r < 0.65) return { orient: 'ceiling', p: ox(k) + between(rand, INSET, KEY - PW - INSET) };
+  return { orient: 'floor', p: homeX(k) };
+}
+
+// Along `path` from wherever it is: rows along the floor or ceiling it is on (through the gap), rows
+// up or down a wall; ending at `goal` ({ orient, p }) or a perch of its choosing.
+let geckoRand = Math.random;
+function geckoTravel(pet, path, goal = null) {
+  let s = { orient: pet.orient, x: pet.x, y: pet.y };
+  const acts = [];
+  const push = r => { acts.push(...r.acts); s = r.state; };
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    if (a.row === b.row) {
+      if (s.orient !== 'floor' && s.orient !== 'ceiling') push(geckoWithin(s, a, 'floor', s.x));
+      const to = SURF[s.orient](b).at(homeX(b));
+      acts.push({ type: 'move', to, gait: 'crawl', key: b.context });
+      s = { orient: s.orient, ...to };
+    } else {
+      if (!s.orient.startsWith('wall')) push(geckoWithin(s, a, s.x > ox(a) + KEY / 2 - PW / 2 ? 'wallR' : 'wallL', b.row < a.row ? SURF.wallR(a).lo : SURF.wallR(a).hi));
+      const to = SURF[s.orient](b).at((SURF[s.orient](b).lo + SURF[s.orient](b).hi) / 2);
+      acts.push({ type: 'move', to, gait: 'climb', key: b.context });
+      s = { orient: s.orient, ...to };
+    }
+  }
+  const last = path[path.length - 1];
+  const g = goal ?? geckoPerch(geckoRand, last, s.orient);
+  push(geckoWithin(s, last, g.orient, g.p));
   return acts;
+}
+
+// The gecko's idle moves: stay put and look about, shift along where it is, or move to another surface
+// of its key (and from the floor, sometimes wander).
+function geckoIdle(pet, world, rand, k) {
+  geckoRand = rand;
+  const r = rand(), s = { orient: pet.orient, x: pet.x, y: pet.y };
+  const poses = list => list.map(([pose, ms]) => ({ type: 'pose', pose, ms }));
+  if (r < 0.3) { begin(pet, pick(rand, [poses([['fidget', 260], ['sit', 500], ['fidget', 260]]), poses([['bob', 220], ['sit', 220], ['bob', 220], ['sit', 300]])])); return; }
+  if (r < 0.5) { const S = SURF[s.orient](k); begin(pet, geckoWithin(s, k, s.orient, between(rand, S.lo, S.hi)).acts); return; }
+  if (r < 0.75) { const g = geckoPerch(rand, k, s.orient); begin(pet, geckoWithin(s, k, g.orient, g.p).acts); return; }
+  const reach = world.keys.filter(o => o !== k).map(o => route(pet, world, k, o, 2)).filter(Boolean);
+  if (reach.length) begin(pet, geckoTravel(pet, pick(rand, reach)));
 }
 
 // The moves that take it along `path` (a list of keys starting with its own), ending at `endX` on the last.
 function travel(pet, path, endX = null) {
+  if (pet.kind === 'gecko') return geckoTravel(pet, path, endX != null ? { orient: 'floor', p: endX } : null);
   const acts = [];
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i], last = i === path.length - 1;
@@ -170,23 +241,6 @@ function special(pet, world, rand) {
         zoom,
       ]);
     }
-    case 'gecko': {
-      // Up the wall to the ceiling, along it a little, a hang (it comes back down on its next move).
-      const wallX = ox(k) + KEY - PH - INSET;
-      const climb = [
-        { type: 'move', to: { x: ox(k) + KEY - PW - INSET, y: floorY(k) }, gait: 'crawl' },
-        { type: 'orient', orient: 'wallR', up: true, at: { x: wallX, y: oy(k) + GROUND - PW } },
-        { type: 'move', to: { x: wallX, y: oy(k) + INSET }, gait: 'climb' },
-        { type: 'orient', orient: 'ceiling', at: { x: ox(k) + KEY - PW - INSET, y: oy(k) + INSET } },
-        { type: 'move', to: { x: ox(k) + between(rand, INSET, KEY - PW - 30), y: oy(k) + INSET }, gait: 'crawl' },
-        ...poses([['sit', between(rand, 2500, 5000)], ['fidget', 300], ['sit', between(rand, 1500, 3000)]]),
-      ];
-      return pick(rand, [
-        climb,
-        poses([['bob', 220], ['sit', 220], ['bob', 220], ['sit', 220], ['bob', 220], ['sit', 300]]),
-        poses([['fidget', 260], ['sit', 400], ['fidget', 260]]),
-      ]);
-    }
     case 'robot': return pick(rand, [
       poses([['scan', 500], ['sit', 300], ['fidget', 500], ['sit', 300]]),
       [{ type: 'fx', name: 'note', rise: true, ms: 1200 }, ...poses([['beep', 300], ['sit', 200], ['beep', 300]])],
@@ -198,7 +252,12 @@ function special(pet, world, rand) {
 
 function idle(pet, world, rand) {
   const k = keyOf(world, pet.at);
-  if (pet.orient !== 'floor') { begin(pet, toFloor(pet, k)); return; } // back down from the ceiling
+  if (pet.kind === 'gecko') { geckoIdle(pet, world, rand, k); return; }
+  // The cat curls up for a nap now and then once nobody has touched the deck for a while.
+  if (pet.kind === 'cat' && pet.quiet > 45e3 && rand() < 0.35) {
+    begin(pet, [{ type: 'pose', pose: 'blink', ms: 900 }, { type: 'pose', pose: 'crouch', ms: 600 }, { type: 'sleep', ms: between(rand, 60e3, 180e3) }]);
+    return;
+  }
   const roll = rand();
   const gait = GAIT[pet.kind] ?? 'walk';
   if (roll < 0.26) { // pacing about its own key (the dog trots rather than gallops)
@@ -241,8 +300,9 @@ function act(pet, a, dt, world) {
       a.from = { x: pet.x, y: pet.y };
       const dist = Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y);
       a.air = (a.style === 'dog' ? 360 : 450) + dist * (a.style === 'dog' ? 2 : 2.4);
-      // A parabola whose top is 22 px above the higher end: y(f) = y0 + b f + c f^2, with y(1) = y1.
-      const d = a.to.y - a.from.y, p = a.from.y - (Math.min(a.from.y, a.to.y) - 22);
+      // A parabola whose top is a little above the higher end (a low bound for the dog):
+      // y(f) = y0 + b f + c f^2, with y(1) = y1.
+      const d = a.to.y - a.from.y, p = a.from.y - (Math.min(a.from.y, a.to.y) - (a.style === 'dog' ? 12 : 22));
       a.c = d + 2 * p + 2 * Math.sqrt(p * (p + d));
       a.b = d - a.c;
       if (a.to.x !== a.from.x) pet.left = a.to.x < a.from.x;
@@ -270,6 +330,7 @@ function act(pet, a, dt, world) {
 
 export function step(pet, dt, world, rand = Math.random) {
   if (pet.kind === 'none') return pet;
+  geckoRand = rand;
   pet.clock += dt;
   place(pet, world, rand);
   for (const f of pet.fx) f.age += dt;
@@ -283,7 +344,7 @@ export function step(pet, dt, world, rand = Math.random) {
   if (pet.mode === 'busy') {
     if (!pet.act) pet.act = pet.queue.shift() ?? null;
     if (!pet.act) { settle(pet); pet.next = between(rand, 2.5e3, 7e3); return pet; }
-    if (pet.act.type === 'sleep') { settle(pet, 'sleep'); return pet; }
+    if (pet.act.type === 'sleep') { const ms = pet.act.ms; settle(pet, 'sleep'); pet.wakeAt = ms ?? null; return pet; }
     const done = act(pet, pet.act, dt, world);
     if (done === 'abort') {
       const k = keyOf(world, pet.at);
@@ -298,6 +359,8 @@ export function step(pet, dt, world, rand = Math.random) {
   }
   if (pet.mode === 'sleep') {
     if (pet.t % 2600 < dt) { const p = above(pet); fx(pet, 'z', p.x, p.y + 8, 2400, true); }
+    // A nap with an end wakes with a stretch; the long nap after real quiet lasts until something happens.
+    if (pet.wakeAt != null && pet.t >= pet.wakeAt) { pet.wakeAt = null; pet.quiet = 0; begin(pet, [{ type: 'pose', pose: 'crouch', ms: 700 }, { type: 'pose', pose: 'blink', ms: 300 }]); }
     return pet;
   }
   if (pet.quiet > NAP_AFTER) { begin(pet, [{ type: 'pose', pose: 'blink', ms: 900 }, { type: 'pose', pose: 'crouch', ms: 500 }, { type: 'sleep' }]); return pet; }
@@ -310,11 +373,6 @@ export function step(pet, dt, world, rand = Math.random) {
 function interrupt(pet, world, acts) {
   pet.quiet = 0;
   if (pet.act?.type === 'jump' && !pet.act.landed) { pet.queue = acts; return; }
-  if (pet.orient !== 'floor') {
-    if (pet.act?.gait === 'climb' && pet.act.key) { pet.queue = [...pet.queue.filter(a => a.type === 'orient' || a.key === pet.act.key), ...acts]; return; }
-    begin(pet, [...toFloor(pet, keyOf(world, pet.at)), ...acts]);
-    return;
-  }
   begin(pet, acts);
 }
 
@@ -327,7 +385,7 @@ export function press(pet, world, context) {
   const from = keyOf(world, pet.at) ?? target;
   const happy = [{ type: 'hop' }, { type: 'fx', name: 'heart', rise: true }, { type: 'pose', pose: 'happy', ms: 1300 }];
   if (from === target) { interrupt(pet, world, happy); return pet; }
-  const path = pet.orient === 'floor' ? route(pet, world, from, target) : null;
+  const path = route(pet, world, from, target);
   if (path) { interrupt(pet, world, [...travel(pet, path), ...happy.slice(1)]); return pet; }
   puff(pet);
   standOn(pet, target);
@@ -391,8 +449,7 @@ export function overlay(pet, world, context) {
   const k = keyOf(world, context);
   if (!k) return null;
   const { w, h } = size(pet.orient);
-  const bounce = pet.act?.type === 'move' && pet.act.gait === 'run' && Math.floor(pet.clock / 90) % 2 ? -3 : 0; // a gallop bobs
-  const x = Math.round(pet.x - ox(k)), y = Math.round(pet.y - oy(k) + bounce);
+  const x = Math.round(pet.x - ox(k)), y = Math.round(pet.y - oy(k));
   const shows = x > -w && x < KEY && y > -h && y < KEY;
   const fxs = pet.fx.map(f => {
     const p = f.age / f.life;

@@ -467,18 +467,18 @@ for (const [pet, f] of Object.entries(FRAMES)) {
 // stretched out and lands bunched, front paws first.
 FRAMES.dog.run1 = [
   '................',
-  '................',
   '...........kkkk.',
   '..........kwwwwk',
-  'k........kbkwewk',
+  '.k.......kbkwewk',
   'kbk......kbkwwwn',
-  '.kbkkkkkkkbkwwwk',
-  '..kwwbbbwwkkwppk',
-  '..kwbbbbbwwwwwk.',
-  '..kwwbbbwwwwwkk.',
-  '.kwkkkkkkkkkkwk.',
-  'kwk..........kwk',
-  'kk............kk',
+  '.kbk.....kbkwwwk',
+  '..kbkkkkkkkkwppk',
+  '...kwwbbbwwwwwk.',
+  '...kwbbbbbwwwwk.',
+  '...kwwbbbwwwwwk.',
+  '..kwkkkkkkkkkwk.',
+  '.kwk.........kwk',
+  'kwk...........kw',
   '................',
 ];
 FRAMES.dog.run2 = [
@@ -492,23 +492,23 @@ FRAMES.dog.run2 = [
   '...kwwbbbwwwwwk.',
   '...kwbbbbbwwwwk.',
   '...kwwbbbwwwwwk.',
-  '.....kwkkkkwk...',
-  '......kwk.kwk...',
-  '.......kkkk.....',
+  '....kkwkkkkwkk..',
+  '.....kwk..kwk...',
+  '.....kwk..kwk...',
   '................',
 ];
 FRAMES.dog.leap = FRAMES.dog.run1;
 FRAMES.dog.land = FRAMES.dog.run2;
 // The robot rolls on two round wheels whose hubs turn; on its jetpack the wheels tuck in and flames flicker.
-// Three-row wheels (a dark rim round a hub) under a two-row body; rolling, the hub turns dark and light.
-const WHEELS = ['.....kkk..kkk...', '.....kmk..kmk...', '.....kkk..kkk...'];
+// Centred treads under the body (the head spans columns 5-14); rolling, the rollers alternate.
+const TREADS = ['.....kttttttttk.', '.....kmtmtmtmtk.', '......kkkkkkkk..'];
 for (const [name, rows] of Object.entries(FRAMES.robot)) {
-  if (Array.isArray(rows) && rows.length === 14) FRAMES.robot[name] = [...rows.slice(0, 11), ...WHEELS];
+  if (Array.isArray(rows) && rows.length === 14) FRAMES.robot[name] = [...rows.slice(0, 11), ...TREADS];
 }
-FRAMES.robot.walk1 = [...FRAMES.robot.walk1.slice(0, 11), WHEELS[0], '.....ktk..ktk...', WHEELS[2]];
-FRAMES.robot.walk3 = [...FRAMES.robot.walk3.slice(0, 11), WHEELS[0], '.....kmk..kmk...', WHEELS[2]];
-FRAMES.robot.jet1 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkk....', '......kyk.kyk...', '.......o...o....'];
-FRAMES.robot.jet2 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkk....', '......kok.kok...', '......y.y.y.y...'];
+FRAMES.robot.walk1 = [...FRAMES.robot.walk1.slice(0, 11), TREADS[0], '.....ktmtmtmtmk.', TREADS[2]];
+FRAMES.robot.walk3 = [...FRAMES.robot.walk3.slice(0, 11), ...TREADS];
+FRAMES.robot.jet1 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkkkk..', '......kyk..kyk..', '.......o....o...'];
+FRAMES.robot.jet2 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkkkk..', '......kok..kok..', '......y.y..y.y..'];
 FRAMES.cat.groom = FRAMES.cat.blink.map((r, i) => (i === 7 ? '........kwwwpwk.' : i === 8 ? '..kk...kwwoowok.' : r));
 FRAMES.robot.beep = FRAMES.robot.sit.map((r, i) => (i === 0 ? r.replace('a', 'r') : r));
 FRAMES.robot.scan = FRAMES.robot.sit.map(r => r.replace('klkeekeekk', 'kleekeekkk'));

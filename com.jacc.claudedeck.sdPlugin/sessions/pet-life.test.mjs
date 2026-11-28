@@ -80,9 +80,8 @@ test('the gecko never jumps: it climbs the wall through the gap to the next row'
     if (pet.act?.type === 'jump') jumped = true;
   });
   assert.ok(!jumped, 'no jumping');
-  assert.ok(orients.has('wallR'), 'it climbed the wall');
-  assert.equal(pet.orient, 'floor');
-  assert.equal(pet.at, 'below');
+  assert.ok(orients.has('wallR') || orients.has('wallL'), 'it climbed a wall');
+  assert.equal(pet.at, 'below', 'and it is on the lower key, perched wherever it likes');
 });
 
 test('left to itself, the gecko sometimes hangs from the ceiling', () => {
@@ -163,4 +162,30 @@ test('called from far away it pops over with a puff; set to none there is no pet
   const none = createPet('none', rand);
   step(none, 50, world, rand);
   assert.equal(overlay(none, world, 'a'), null);
+});
+
+test('the gecko perches on walls and ceilings as well as floors', () => {
+  const rand = seeded(9), world = { keys: [spot('a', 0, 0), spot('b', 0, 1), spot('c', 1, 1)] }, pet = createPet('gecko', rand);
+  stand(pet, world, rand, 'a');
+  const rests = new Set();
+  watch(pet, world, rand, 180e3, () => { if (pet.mode === 'sit') rests.add(pet.orient); });
+  assert.ok(rests.size >= 3, `it rested on ${[...rests].join(', ')}`);
+});
+
+test('the dog runs level, without bobbing up and down', () => {
+  const rand = seeded(), world = { keys: [spot('a', 0, 0), spot('b', 0, 1)] }, pet = createPet('dog', rand);
+  stand(pet, world, rand, 'a');
+  press(pet, world, 'b');
+  const ys = new Set();
+  untilSettled(pet, world, rand, () => { if (pet.act?.gait === 'run') { const o = overlay(pet, world, pet.at); if (o?.rows) ys.add(o.y); } });
+  assert.equal(ys.size, 1);
+});
+
+test('left alone a while, the cat curls up for a nap and wakes again on its own', () => {
+  const rand = seeded(2), world = { keys: [spot('a', 0, 0)] }, pet = createPet('cat', rand);
+  stand(pet, world, rand, 'a');
+  let slept = -1, woke = -1;
+  watch(pet, world, rand, 230e3, t => { if (pet.mode === 'sleep' && slept < 0) slept = t; if (slept >= 0 && woke < 0 && pet.mode !== 'sleep') woke = t; });
+  assert.ok(slept > 45e3 && slept < 4 * 60e3, `it napped after ${Math.round(slept / 1000)} s of quiet`);
+  assert.ok(woke > slept, 'and woke up by itself');
 });
