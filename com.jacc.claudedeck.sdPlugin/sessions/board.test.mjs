@@ -42,20 +42,23 @@ test('20 sessions on 5 auto keys: 4 sessions and a "+16 more" key, oldest first'
   assert.deepEqual(['k0', 'k1', 'k2', 'k3'].map(k => assigned.get(k)[0].id), oldest);
 });
 
-test('a session keeps its key while others come, go or change state; a new one takes the first free key', () => {
+test('a session keeps its key while others change state; when one leaves the rest move back; a new one goes last', () => {
   const keys = autoKeys(5);
   const list = twenty().slice(0, 3);
-  const first = layout(keys, list);
-  const keyOf = (r, id) => [...r.assigned].find(([, ss]) => ss.some(x => x.id === id))?.[0];
+  const ids = r => keys.map(k => r.assigned.get(k.context)[0]?.id ?? '-');
   const [a, b, c] = list.map(x => x.id);
-  // a leaves and c becomes urgent: b and c stay exactly where they were
-  const urgent = list.slice(1).map(x => (x.id === c ? { ...x, state: 'blocked' } : x));
+  const first = layout(keys, list);
+  assert.deepEqual(ids(first), [a, b, c, '-', '-']);
+  // c becomes urgent: nothing moves
+  const urgent = list.map(x => (x.id === c ? { ...x, state: 'blocked' } : x));
   const second = layout(keys, urgent, { slots: first.slots });
-  assert.equal(keyOf(second, b), keyOf(first, b));
-  assert.equal(keyOf(second, c), keyOf(first, c));
-  // a newcomer fills the freed first key, top-left first
-  const third = layout(keys, [...urgent, { ...list[0], id: 'new', startedAt: Date.now() }], { slots: second.slots });
-  assert.equal(keyOf(third, 'new'), keyOf(first, a));
+  assert.deepEqual(ids(second), [a, b, c, '-', '-']);
+  // a leaves: b and c move back to fill the gap
+  const third = layout(keys, urgent.slice(1), { slots: second.slots });
+  assert.deepEqual(ids(third), [b, c, '-', '-', '-']);
+  // a newcomer, even an older one, goes after them
+  const fourth = layout(keys, [{ ...list[0], id: 'new', startedAt: 0 }, ...urgent.slice(1)], { slots: third.slots });
+  assert.deepEqual(ids(fourth), [b, c, 'new', '-', '-']);
 });
 
 test('when sessions fit, every auto key shows one and there is no more key', () => {
@@ -70,6 +73,30 @@ test('pinned keys own their folder sessions', () => {
   const { assigned } = layout(keys, list);
   assert.deepEqual(assigned.get('pin').map(x => x.id), ['x']);
   assert.deepEqual(assigned.get('k0').map(x => x.id), ['z']);
+});
+
+test('grouped: a second session of a repo takes the key after its first, and later keys shift along', () => {
+  const keys = autoKeys(7);
+  const tt = (id, t) => s(id, 'working', 0, { project: '/c/time-tracker', startedAt: t });
+  const ids = r => keys.map(k => r.assigned.get(k.context)[0]?.id ?? '-');
+  const first = layout(keys, [tt('t1', 1), s('a', 'idle', 0, { startedAt: 2 }), s('b', 'idle', 0, { startedAt: 3 })], { group: true });
+  assert.deepEqual(ids(first), ['t1', 'a', 'b', '-', '-', '-', '-']);
+  const list = [tt('t1', 1), s('a', 'idle', 0, { startedAt: 2 }), s('b', 'idle', 0, { startedAt: 3 }), tt('t2', 4)];
+  const second = layout(keys, list, { slots: first.slots, group: true });
+  assert.deepEqual(ids(second), ['t1', 't2', 'a', 'b', '-', '-', '-']);
+  // a worktree session of the same repo joins the group; a new repo goes last
+  const third = layout(keys, [...list, s('n', 'idle', 0, { startedAt: 5 }), tt('t3', 6)].map(x => x.id === 't3' ? { ...x, project: '/c/time-tracker/.claude/worktrees/step-1' } : x),
+    { slots: second.slots, group: true });
+  assert.deepEqual(ids(third), ['t1', 't2', 't3', 'a', 'b', 'n', '-']);
+});
+
+test('grouped: when the first session of a repo leaves, the group keeps its place', () => {
+  const keys = autoKeys(5);
+  const ids = r => ['k0', 'k1', 'k2', 'k3', 'k4'].map(k => r.assigned.get(k)[0]?.id ?? '-');
+  const list = [s('x1', 'idle', 0, { project: '/c/x', startedAt: 1 }), s('y', 'idle', 0, { startedAt: 2 }), s('x2', 'idle', 0, { project: '/c/x', startedAt: 3 })];
+  const first = layout(keys, list, { group: true });
+  assert.deepEqual(ids(first), ['x1', 'x2', 'y', '-', '-']);
+  assert.deepEqual(ids(layout(keys, list.filter(x => x.id !== 'x1'), { slots: first.slots, group: true })), ['x2', 'y', '-', '-', '-']);
 });
 
 test('label is the nickname for the repo, else the repo name', () => {

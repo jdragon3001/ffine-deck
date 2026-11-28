@@ -47,7 +47,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   // Images are cached by what they show, since drawing a PNG costs a few milliseconds.
   function facesFor(placed) {
     const shown = visible(sessions, { now: now(), seen, ...config });
-    const result = layout(placed, shown, { slots });
+    const result = layout(placed, shown, { slots, group: config.order === 'grouped' });
     const faces = new Map();
     for (const key of placed) {
       const list = result.assigned.get(key.context) ?? [];

@@ -64,14 +64,14 @@ test('a pressed session that is updated at minute 30 is still shown at minute 61
     await deck.until(() => !shows(deck, 'DONE2'), 'it to leave once quiet for an hour');
   }));
 
-test('holding a key for a second hides that session; the other session stays on its key', () =>
+test('holding a key for a second hides that session; the session after it moves back to fill the gap', () =>
   withDeck({ autoKeys: 2, sessions: [
     record('a', { title: 'AAA', state: 'blocked' }), record('b', { title: 'BBB', state: 'idle' })] }, async deck => {
     await deck.until(() => deck.texts('k0').includes('AAA') && deck.texts('k1').includes('BBB'), 'first paint');
     await deck.press('k0', 1000);
     await deck.until(() => !shows(deck, 'AAA'), 'the held session to leave');
     assert.deepEqual(deck.config().hidden, ['a']);
-    assert.ok(deck.texts('k1').includes('BBB'), 'BBB did not move');
+    await deck.until(() => deck.texts('k0').includes('BBB'), 'BBB to move back to the first key');
   }));
 
 test('a short press does not hide the session', () =>

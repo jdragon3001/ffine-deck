@@ -38,6 +38,11 @@
       <option value="terminal">a VS Code terminal (claude)</option>
       <option value="tab">a VS Code Claude tab</option>
     </select></div>
+  <div class="row"><span>Key order <small>Fixed: a session never moves. Grouped: a repo's sessions sit side by side, and the keys after them shift.</small></span>
+    <select id="order">
+      <option value="fixed">Fixed: new sessions go at the end</option>
+      <option value="grouped">Grouped by repo</option>
+    </select></div>
 
   <h2>Repo nicknames</h2>
   <section id="nicknames"></section>
@@ -114,6 +119,9 @@
       const mode = $('new-mode');
       if (document.activeElement !== mode) mode.value = config.newMode ?? 'app';
       mode.onchange = () => save({ newMode: mode.value });
+      const order = $('order');
+      if (document.activeElement !== order) order.value = config.order ?? 'fixed';
+      order.onchange = () => save({ order: order.value });
       // newest activity first; repos with only a nickname and no session go last, A to Z
       const lastActive = {};
       for (const s of sessions) lastActive[repoName(s.project)] = Math.max(lastActive[repoName(s.project)] ?? 0, s.updatedAt ?? 0);

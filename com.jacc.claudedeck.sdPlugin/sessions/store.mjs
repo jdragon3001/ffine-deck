@@ -41,7 +41,7 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
-const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v) };
+const CONFIG_FIELDS = { hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};

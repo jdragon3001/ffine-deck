@@ -39,28 +39,34 @@ function inFolder(session, folder) {
   return p === f || p.startsWith(f + '/');
 }
 
-// Pinned keys (with a folder) own the sessions inside it. Every other session keeps the auto key it
-// had (`slots`: session id -> key context), so a session never moves while it is on the deck; a new
-// session takes the first free auto key, row by row from the top-left, oldest first. When sessions
-// outnumber the free keys, the last free key becomes a "+N more" key.
-// Returns { assigned: Map(context -> session[]), more: {context, count} | null, slots }.
-export function layout(keys, sessions, { slots = {} } = {}) {
+// Pinned keys (with a folder) own the sessions inside it. Every other session fills the auto keys
+// row by row from the top-left, with no gaps: sessions keep the order they had (`slots`: session id ->
+// the key it held), a new session goes last, and when one leaves, the keys after it move back one.
+// With `group`, a repo's sessions sit side by side: a new session goes right after its repo's last
+// key and the keys after it shift along. When sessions outnumber the auto keys, the last one becomes
+// a "+N more" key. Returns { assigned: Map(context -> session[]), more: {context, count} | null, slots }.
+export function layout(keys, sessions, { slots = {}, group = false } = {}) {
   const assigned = new Map(keys.map(k => [k.context, []]));
   const pinned = keys.filter(k => k.folder);
   const auto = keys.filter(k => !k.folder).sort((a, b) => a.row - b.row || a.column - b.column);
-  const autoSet = new Set(auto.map(k => k.context));
-  const next = {}, waiting = [];
-  for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
+  const at = new Map(auto.map((k, i) => [k.context, i]));
+  const rest = [];
+  for (const s of sessions) {
     const owner = pinned.find(k => inFolder(s, k.folder));
-    if (owner) { assigned.get(owner.context).push(s); continue; }
-    const kept = slots[s.id];
-    if (autoSet.has(kept) && !assigned.get(kept).length) { assigned.get(kept).push(s); next[s.id] = kept; }
-    else waiting.push(s);
+    if (owner) assigned.get(owner.context).push(s); else rest.push(s);
   }
-  const free = auto.filter(k => !assigned.get(k.context).length);
-  const overflow = waiting.length > free.length;
-  const room = overflow ? free.slice(0, -1) : free;
-  room.forEach((k, i) => { if (waiting[i]) { assigned.get(k.context).push(waiting[i]); next[waiting[i].id] = k.context; } });
-  const more = overflow && free.length ? { context: free[free.length - 1].context, count: waiting.length - room.length } : null;
+  // Each session's place last time; new ones after everything, oldest first.
+  const place = s => at.get(slots[s.id]) ?? auto.length + s.startedAt / 1e15;
+  // Grouped, a repo sits where its first key was.
+  const repoPlace = new Map();
+  if (group) for (const s of rest) { const r = projectName(s.project); repoPlace.set(r, Math.min(repoPlace.get(r) ?? Infinity, place(s))); }
+  const groupOf = s => group ? repoPlace.get(projectName(s.project)) : 0;
+  const order = rest.sort((a, b) => groupOf(a) - groupOf(b)
+    || (group ? projectName(a.project).localeCompare(projectName(b.project)) : 0) || place(a) - place(b));
+  const overflow = order.length > auto.length;
+  const room = overflow ? auto.slice(0, -1) : auto;
+  const next = {};
+  room.forEach((k, i) => { if (order[i]) { assigned.get(k.context).push(order[i]); next[order[i].id] = k.context; } });
+  const more = overflow && auto.length ? { context: auto[auto.length - 1].context, count: order.length - room.length } : null;
   return { assigned, more, slots: next };
 }
