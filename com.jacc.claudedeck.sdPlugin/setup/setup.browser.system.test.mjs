@@ -154,3 +154,14 @@ test('a repo logo thumbnail loads on the page, with or without its cache-busting
       assert.equal(res.headers()['content-type'], 'image/png', url);
     }
   }));
+
+test('naming a key in the panel puts that name on the key; clearing it brings back the repo name', () =>
+  withPage({ autoKeys: 2, sessions: [record('a', { project: '/code/payments', title: 'TASKA' })] }, async (page, deck) => {
+    await deck.until(() => shows(deck, 'payments'), 'first paint');
+    await page.locator('#deck [data-row="0"][data-col="0"]').click();
+    const box = page.locator('#key-panel input[name=keyname]');
+    await box.fill('Billing'); await box.press('Enter');
+    await deck.until(() => shows(deck, 'Billing'), 'Billing on the key');
+    await box.fill(''); await box.press('Enter');
+    await deck.until(() => shows(deck, 'payments') && !shows(deck, 'Billing'), 'the repo name back');
+  }));

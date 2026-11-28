@@ -57,14 +57,14 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (result.more?.context === key.context) {
         faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null }), title: `+${result.more.count} more` });
       } else if (top) {
-        const name = label(top.project, config.nicknames) + (list.length > 1 ? ` ×${list.length}` : '');
+        const name = (config.names?.[top.id] || label(top.project, config.nicknames)) + (list.length > 1 ? ` ×${list.length}` : '');
         const look = { state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
           logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
         faces.set(key.context, { image: face(look), title: name, look });
       } else {
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)) }), title: label(key.folder, config.nicknames) }
-          : { image: face({ state: 'empty' }), title: '' });
+          : { image: face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null }), title: '' });
       }
     }
     return { ...result, faces };

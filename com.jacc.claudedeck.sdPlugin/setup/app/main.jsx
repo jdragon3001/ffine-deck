@@ -189,6 +189,17 @@ function Inspector({ selected, state, save, logoSrc, refresh }) {
         <button className="ghost" onClick={() => save({ hidden: toggled(config.hidden, s.id, true) })}>Hide</button>
       </div>)}
     </div>}
+    {onKey[0] && <label className="field"><span>Key name</span>
+      <TextField name="keyname" value={config.names?.[onKey[0].id] ?? ''} placeholder={config.nicknames[repo] ?? repo}
+        onSave={v => save({ names: withKey(config.names ?? {}, onKey[0].id, v) })} />
+      <small>Just this session's key. Leave it empty to use the repo's name.</small></label>}
+    {key && !onKey.length && !key.folder && <div className="field"><span>Colour of this key</span>
+      <div className="inline">
+        <Swatch value={config.emptyColors?.[key.context]} fallback={config.emptyColor} label="Colour of this empty key"
+          onSave={v => save({ emptyColors: withKey(config.emptyColors ?? {}, key.context, v) })} />
+        <small>{config.emptyColors?.[key.context] ? 'Its own colour while it is empty' : 'Uses the empty key colour'}</small>
+        <Menu items={[config.emptyColors?.[key.context] && ['Reset colour', () => save({ emptyColors: withKey(config.emptyColors ?? {}, key.context, null) })]]} />
+      </div></div>}
     {key && <label className="field"><span>Pin to a folder</span>
       <TextField name="pin" value={config.pins[key.context] ?? ''} placeholder="Takes the next session" list="folders"
         onSave={v => save({ pins: withKey(config.pins, key.context, v) })} />
@@ -311,6 +322,12 @@ function App() {
               <option value="terminal">VS Code terminal (claude)</option>
               <option value="tab">VS Code Claude tab</option>
             </select></div>
+          <div className="row"><span className="grow"><span className="name">Empty key colour</span>
+            <small>Keys with no session. Click an empty key above to colour just that one.</small></span>
+            <span className="inline" id="empty-color">
+              <Swatch value={config.emptyColor} fallback="#0e0e11" label="Colour of every empty key" onSave={v => save({ emptyColor: v })} />
+              <Menu items={[config.emptyColor && ['Reset colour', () => save({ emptyColor: null })]]} />
+            </span></div>
           <div className="row"><span className="grow"><span className="name">Key colour</span>
             <small>Every key's background; a repo's own colour beats it. Needs-you and done keep red and green.</small></span>
             <span className="inline" id="key-color">

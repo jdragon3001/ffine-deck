@@ -161,3 +161,13 @@ test('a press is saved, and after a restart a pressed done key is no longer gree
     assert.ok(green(deck, 'BBB'), 'the unpressed one is still green');
   });
 });
+
+test('a key name beats the repo name; empty keys take the empty colour, or their own', () =>
+  withDeck({ autoKeys: 3, sessions: [record('a', { title: 'AAA', state: 'working' })],
+    config: { names: { a: 'API work' }, emptyColor: '#2244aa', emptyColors: { k2: '#aa4422' } } }, async deck => {
+    await deck.until(() => deck.texts('k0').includes('API work'), 'the key name on the session key');
+    const bg = c => decodePng(Buffer.from(deck.images.get(c).split(',')[1], 'base64')).at(72, 4).slice(0, 3).join();
+    await deck.until(() => deck.images.has('k2'), 'empty keys painted');
+    assert.equal(bg('k1'), '34,68,170');
+    assert.equal(bg('k2'), '170,68,34');
+  }));
