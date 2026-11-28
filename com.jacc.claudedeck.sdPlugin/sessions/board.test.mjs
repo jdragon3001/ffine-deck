@@ -131,11 +131,11 @@ test('each source has its own leave rule: on press, an hour after a press, or af
   assert.deepEqual(ids({ seen: pressed, leave: { 'claude:local': 'idle-60' } }), ['a'], 'an idle rule ignores presses');
 });
 
-test('chats show only once their source is on, only from then, never when idle, and leave when pressed', () => {
+test('chats show only once their source is on, only from then, and leave when pressed', () => {
   const chat = (id, state, extra = {}) => s(id, state, 0.1, { tool: 'claude', where: 'chat', ...extra });
   const list = [chat('new', 'done'), chat('old', 'done', { updatedAt: now - 3 * H }), chat('read', 'idle'), chat('busy', 'working')];
   assert.deepEqual(visible(list, { now }), [], 'off by default');
   const on = { now, on: ['claude:chat'], onAt: { 'claude:chat': now - H } };
-  assert.deepEqual(visible(list, on).map(x => x.id), ['new', 'busy']);
-  assert.deepEqual(visible(list, { ...on, seen: { new: now } }).map(x => x.id), ['busy'], 'a pressed chat leaves at once');
+  assert.deepEqual(visible(list, on).map(x => x.id), ['new', 'read', 'busy'], 'a chat already read in the app keeps its key');
+  assert.deepEqual(visible(list, { ...on, seen: { new: now } }).map(x => x.id), ['read', 'busy'], 'a pressed chat leaves at once');
 });

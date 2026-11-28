@@ -35,13 +35,13 @@ function stays(s, rule, now, pressed) {
 
 // The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
 // (off holds "tool:where", e.g. "codex:cloud"; chats need theirs in `on`, and count only from when it was
-// turned on), not an idle chat (read, nothing new), not headless unless `headless` is on, and not past
+// turned on), not headless unless `headless` is on, and not past
 // their source's leave rule. A hidden session comes back once the person sends it a new prompt.
 // `seen` maps session id -> time its key was last pressed.
 export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], on = [], onAt = {}, leave = {}, headless = false }) {
   return sessions.filter(s => {
     const src = `${s.tool}:${s.where}`;
-    if (OPT_IN.includes(src) && (!on.includes(src) || s.updatedAt < (onAt[src] ?? 0) || s.state === 'idle')) return false;
+    if (OPT_IN.includes(src) && (!on.includes(src) || s.updatedAt < (onAt[src] ?? 0))) return false;
     return (headless || !isHeadless(s)) && !(hidden.includes(s.id) && !((s.promptedAt ?? 0) > (hiddenAt[s.id] ?? Infinity)))
       && !hiddenDevices.includes(s.device) && !off.includes(src) && stays(s, leaveRule(src, leave), now, seen[s.id]);
   });

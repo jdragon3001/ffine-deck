@@ -23,7 +23,7 @@ import { DECK_DIR, readConfig, readSessions, readSourceStatus, writeSession, wri
 import { validate } from '../record.mjs';
 import { QUIET_LIMIT } from '../board.mjs';
 import { claudeRecord, codexRecord, claudeChatRecord, chatgptRecord } from './map.mjs';
-import { after, isWake } from './schedule.mjs';
+import { after, isWake, CHAT_INTERVAL } from './schedule.mjs';
 
 const run = promisify(execFile);
 const CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
@@ -205,7 +205,7 @@ export async function step(st, now, o = {}) {
   const on = o.readOn ? o.readOn() : o.dir ? [] : readConfig().on ?? [];
   await Promise.all(Object.entries(st.p).filter(([name, p]) => (!CHAT_SOURCE[name] || on.includes(CHAT_SOURCE[name]))
     && (woke || now >= p.nextAt)).map(async ([name, p]) => {
-    st.p[name] = after(p, now, await pollOnce(name, { ...o, now }));
+    st.p[name] = after(p, now, await pollOnce(name, { ...o, now }), CHAT_SOURCE[name] ? CHAT_INTERVAL : undefined);
   }));
 }
 
@@ -218,7 +218,7 @@ export function startSources(o = {}) {
     try { await step(st, Date.now(), o); } catch {} finally { busy = false; }
   };
   tick();
-  return setInterval(tick, 5e3);
+  return setInterval(tick, 2.5e3); // chats are due every 5 s; the rest wait their own interval
 }
 
 // One-time setup and checks: `node sources.mjs claude` (asks for keychain access) or `node sources.mjs codex`.
