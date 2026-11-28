@@ -22,7 +22,8 @@ export const FIELDS = {
   jump: ['where a key press goes: cloud needs { url } (https); local holds { bundle, entrypoint, term, ancestors }',
     v => v !== null && typeof v === 'object' && !Array.isArray(v)],
 };
-// Also allowed, not required: pid (the local process, so the deck can drop a session whose process died).
+// Also allowed, not required: pid (the local process, so the deck can drop a session whose process died),
+// turn (local: "user" while a turn the person started runs, "auto" while background work woke it).
 
 function isHttps(url) {
   try { return new URL(url).protocol === 'https:'; } catch { return false; }

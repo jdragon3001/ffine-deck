@@ -20,3 +20,26 @@ export function nextState(input) {
     default: return null;
   }
 }
+
+// Background work (a monitor or a finished shell) can wake a session for a turn the person did not
+// start: it arrives as a <task-notification>, with or without a UserPromptSubmit. Only turns the person
+// starts move the key to working and done; a woken turn leaves the key as it was, unless it stops to
+// ask them something (red), and an answer given there ends the turn as done.
+const woken = input => input.hook_event_name === 'UserPromptSubmit' && /^\s*<task-notification>/.test(input.prompt ?? '');
+
+// From the session's last record and one hook event: { state, turn, touch } (touch: count it as
+// activity, which also relights a pressed done key), 'gone', or null when nothing changes.
+export function step(old, input) {
+  const next = nextState(input);
+  if (next === null || next === 'gone') return next;
+  const event = input.hook_event_name;
+  if (event === 'SessionStart') return { state: next, turn: null, touch: true };
+  if (event === 'UserPromptSubmit') {
+    return woken(input) ? { state: old.state ?? 'idle', turn: 'auto', touch: false } : { state: next, turn: 'user', touch: true };
+  }
+  const turn = old.turn ?? 'auto'; // an event with no turn open: something woke the session
+  if (turn === 'user') return { state: next, turn: event === 'Stop' ? null : 'user', touch: true };
+  if (next === 'blocked') return { state: 'blocked', turn, touch: true };
+  if (event === 'Stop') return old.state === 'blocked' ? { state: 'done', turn: null, touch: true } : { state: old.state ?? 'idle', turn: null, touch: false };
+  return { state: old.state ?? 'idle', turn, touch: false };
+}

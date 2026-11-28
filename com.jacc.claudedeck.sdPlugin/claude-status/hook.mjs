@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { nextState } from './state.mjs';
-import { SESSIONS_DIR, writeSession, removeSession } from '../sessions/store.mjs';
+import { step } from './state.mjs';
+import { DECK_DIR, SESSIONS_DIR, writeSession, removeSession } from '../sessions/store.mjs';
 
 const TOOL = process.env.DECK_TOOL === 'codex' ? 'codex' : 'claude';
 const APP = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
@@ -42,17 +42,34 @@ function ancestors() {
   return chain;
 }
 
+// The last Codex hook events (ids, event names and whether a transcript exists; no prompts), so a
+// stray key can be traced to the event that made it. Kept under 64 KB.
+function logCodex(input) {
+  try {
+    fs.mkdirSync(DECK_DIR, { recursive: true });
+    const file = path.join(DECK_DIR, 'codex-hooks.log');
+    if (fs.existsSync(file) && fs.statSync(file).size > 64e3) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), event: input.hook_event_name, id: input.session_id,
+      transcript: input.transcript_path ? path.basename(input.transcript_path) : null, ppid: process.ppid }) + '\n');
+  } catch {}
+}
+
 function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
   const id = input.session_id;
   if (!/^[\w-]{1,100}$/.test(id ?? '')) return;
-  const state = nextState(input);
-  if (!state) return;
-
-  if (state === 'gone') return removeSession(id);
-
+  if (TOOL === 'codex') {
+    logCodex(input);
+    // The Codex app also runs short hidden conversations (no saved transcript) that fire the same
+    // hooks under their own id; they would show as a second key for the one session you see.
+    if (!input.transcript_path) return;
+  }
   let old = {};
   try { old = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, `${id}.json`), 'utf8')); } catch {}
+  const change = step(old, input);
+  if (!change) return;
+  if (change === 'gone') return removeSession(id);
+  const { state, turn, touch } = change;
   const now = Date.now();
   let { pid, jump } = old;
   if (!jump) {
@@ -69,13 +86,13 @@ function main() {
     };
   }
   let title = old.title ?? '';
-  if (!title && input.hook_event_name === 'UserPromptSubmit' && input.prompt) {
+  if (!title && input.hook_event_name === 'UserPromptSubmit' && turn === 'user' && input.prompt) {
     title = input.prompt.replace(/\s+/g, ' ').trim().slice(0, 40);
   }
   writeSession({
     id, tool: TOOL, where: 'local', device: os.hostname(),
     project: old.project ?? mainRepo(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()),
-    title, state, startedAt: old.startedAt ?? now, updatedAt: now, jump, ...(pid ? { pid } : {}),
+    title, state, turn, startedAt: old.startedAt ?? now, updatedAt: touch ? now : old.updatedAt ?? now, jump, ...(pid ? { pid } : {}),
   });
 }
 

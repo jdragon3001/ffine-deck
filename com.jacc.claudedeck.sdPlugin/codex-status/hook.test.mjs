@@ -34,7 +34,7 @@ test('a Codex turn reports working, then blocked on an approval request, then do
 test('a Codex session with no host app in its environment jumps to the Codex app', () => {
   const home = scratch();
   const env = { ...process.env, HOME: home }; delete env.__CFBundleIdentifier; delete env.TERM_PROGRAM;
-  spawnSync(process.execPath, [HOOKS.codex], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'thr_2', cwd: '/c' }), env });
+  spawnSync(process.execPath, [HOOKS.codex], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'thr_2', cwd: '/c', transcript_path: '/h/.codex/sessions/rollout-thr_2.jsonl' }), env });
   const [r] = readSessions(sessionsOf(home));
   assert.equal(r.jump.bundle, 'com.openai.codex');
 });
@@ -56,3 +56,11 @@ for (const [name, hook] of Object.entries(HOOKS)) {
     assert.ok(Math.min(...times) < 200, `took ${times.map(Math.round)} ms`);
   });
 }
+
+test('a Codex event with no saved transcript (a hidden helper conversation) makes no key', () => {
+  const home = scratch();
+  const env = { ...process.env, HOME: home };
+  spawnSync(process.execPath, [HOOKS.codex], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'ghost', cwd: '/c', transcript_path: null, prompt: 'title this' }), env });
+  assert.ok(!fs.existsSync(path.join(home, '.claude', 'deck', 'sessions', 'ghost.json')));
+  assert.match(fs.readFileSync(path.join(home, '.claude', 'deck', 'codex-hooks.log'), 'utf8'), /"id":"ghost"/);
+});
