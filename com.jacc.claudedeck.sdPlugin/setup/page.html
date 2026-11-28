@@ -62,7 +62,8 @@
   <script>
     const SOURCES = [['claude', 'local', 'Claude Code, this Mac'], ['claude', 'cloud', 'Claude Code, cloud'],
       ['codex', 'local', 'Codex, this Mac'], ['codex', 'cloud', 'Codex, cloud']];
-    const repoName = project => project.split('/').filter(Boolean).pop() || project;
+    // Same rule as projectName in sessions/board.mjs: a harness worktree (repo/.claude/worktrees/<step>) is its repo.
+    const repoName = project => project.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '').split('/').filter(Boolean).pop() || project;
     const $ = id => document.getElementById(id);
     let state;
 
