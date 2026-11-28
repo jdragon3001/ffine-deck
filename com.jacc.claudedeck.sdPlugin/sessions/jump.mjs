@@ -17,12 +17,18 @@ function askEditor(request) {
   fs.renameSync(`${file}.tmp`, file);
 }
 
+// The Claude app opens claude.ai pages itself when given claude://claude.ai/<path>, so a cloud
+// session opens in the app (not the browser) whenever the app is installed.
+const CLAUDE_APP = process.env.DECK_CLAUDE_APP ?? '/Applications/Claude.app';
+export const cloudLink = (url, hasApp = fs.existsSync(CLAUDE_APP)) =>
+  hasApp && /^https:\/\/claude\.ai\//.test(url) ? url.replace(/^https:\/\//, 'claude://') : url;
+
 const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
 
 export function jumpTo(session) {
   const host = session.jump;
   if (session.where === 'cloud') {
-    open(host.url);
+    open(cloudLink(host.url));
   } else if (inVSCodeFamily(host)) {
     askEditor({ kind: 'focus', id: session.id, ancestors: host.ancestors ?? [],
       tab: host.entrypoint === 'claude-vscode' });
