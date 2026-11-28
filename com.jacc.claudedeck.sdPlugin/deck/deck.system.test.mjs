@@ -179,3 +179,13 @@ test('a key name beats the repo name; empty keys take the empty colour, or their
     assert.equal(bg('k1'), '34,68,170');
     assert.equal(bg('k2'), '170,68,34');
   }));
+
+test('a key made a New key shows what it starts, takes no session, and starts it when pressed', () =>
+  withDeck({ autoKeys: 3, sessions: [record('a', { title: 'AAA' })], config: { launchers: { k1: 'claude-chat', k2: 'ask' } } }, async deck => {
+    await deck.until(() => deck.texts('k1').includes('Claude chat') && deck.texts('k2').includes('New'), 'the New keys');
+    assert.ok(deck.texts('k0').includes('AAA'), 'the session takes the one key left');
+    await deck.press('k1');
+    await deck.until(() => deck.opened().includes('claude://claude.ai/new'), 'a new Claude chat');
+    await deck.press('k2');
+    await deck.until(() => deck.opened().some(l => /\/new$/.test(l)), 'the picker opened');
+  }));

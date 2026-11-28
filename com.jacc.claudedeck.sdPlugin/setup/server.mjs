@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { readConfig, setConfig, readSessions, removeSession, readSourceStatus } from '../sessions/store.mjs';
-import { LOGO_DIR, toPng } from '../sessions/logos.mjs';
+import { LOGO_DIR, toPng, logoFor } from '../sessions/logos.mjs';
+import { repoRoot } from '../sessions/board.mjs';
+import { LAUNCH_KINDS } from '../sessions/jump.mjs';
 
 export const DEFAULT_PORT = 47821; // fixed, so the inspector and a bookmark can link to it
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page.html');
@@ -52,7 +54,23 @@ function setLogo({ repo, data } = {}) {
 }
 
 // `keys()` lists the deck's session keys: [{ context, row, column, folder }].
-export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real: false, keys: [] }) }) {
+// The local repos a new session can start in: every folder a session on this Mac ran in (worktrees count as
+// their repo) and every pinned folder, newest activity first. The picker offers these and nothing else.
+export function knownRepos() {
+  const latest = new Map();
+  for (const s of readSessions()) {
+    const repo = repoRoot(s.project);
+    if (s.where === 'local' && path.isAbsolute(repo)) latest.set(repo, Math.max(latest.get(repo) ?? 0, s.updatedAt));
+  }
+  for (const f of Object.values(readConfig().pins)) {
+    const repo = f.replace(/^~(?=\/|$)/, os.homedir()).replace(/\/+$/, '');
+    if (path.isAbsolute(repo) && !latest.has(repo)) latest.set(repo, 0);
+  }
+  return [...latest].filter(([repo]) => fs.existsSync(repo)).sort((a, b) => b[1] - a[1]).map(([repo]) => repo);
+}
+
+// `launch(kind, repo)` starts something new (see sessions/launcher.mjs).
+export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real: false, keys: [] }), launch = () => {} }) {
   const server = http.createServer(async (req, res) => {
     // A web page on another origin, or a DNS name pointed at this Mac (rebinding), is refused.
     const selves = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]; // both name this Mac
@@ -61,7 +79,7 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return json(res, 403, { error: 'forbidden' });
     }
     const { method, url } = req;
-    if (method === 'GET' && url === '/') {
+    if (method === 'GET' && (url === '/' || url === '/new')) { // /new is the New key's picker
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(PAGE));
     }
@@ -73,6 +91,8 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
     const logo = method === 'GET' && /^\/logos\/([\w.-]+\.png)(\?v=\d+)?$/.exec(url); // ?v= busts the cache after an upload
     if (logo) {
       const file = path.join(LOGO_DIR, logo[1]);
+      const tool = /^default-(claude|codex|chatgpt)\.png$/.exec(logo[1])?.[1];
+      if (tool && !fs.existsSync(file)) logoFor(tool); // made from the installed app the first time it is asked for
       if (!fs.existsSync(file)) return json(res, 404, { error: 'not found' });
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
       return res.end(fs.readFileSync(file));
@@ -85,11 +105,16 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys(), sources: readSourceStatus() });
     }
     if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
-    if (method !== 'POST' || !['/api/config', '/api/remove', '/api/logo'].includes(url)) return json(res, 404, { error: 'not found' });
+    if (method === 'GET' && url === '/api/repos') return json(res, 200, { repos: knownRepos() });
+    if (method !== 'POST' || !['/api/config', '/api/remove', '/api/logo', '/api/launch'].includes(url)) return json(res, 404, { error: 'not found' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
     try {
       const body = await readBody(req, url === '/api/logo' ? MAX_LOGO_BODY : MAX_BODY);
-      if (url === '/api/logo') setLogo(body);
+      if (url === '/api/launch') {
+        if (!LAUNCH_KINDS.includes(body?.kind)) throw new Error('unknown kind');
+        if (body.repo != null && !knownRepos().includes(body.repo)) throw new Error('unknown repo');
+        launch(body.kind, body.repo ?? null);
+      } else if (url === '/api/logo') setLogo(body);
       else if (url === '/api/config') setConfig(body);
       else if (typeof body?.id === 'string' && /^[\w-]{1,100}$/.test(body.id)) removeSession(body.id);
       else throw new Error('invalid session id');

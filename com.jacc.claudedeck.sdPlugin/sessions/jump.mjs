@@ -61,9 +61,33 @@ export function openFolder(folder) {
 // `mode` is 'terminal' (run `claude` in a new VS Code terminal) or 'tab' (the extension's tab).
 // `mode`: 'app' (a new Claude Code session in the Claude app), 'tab' (the VS Code extension's tab),
 // or 'terminal' (run `claude` in a new VS Code terminal).
-export function newSession(mode = 'app') {
-  if (mode === 'app') return open('claude://code/new');
-  if (mode === 'tab') return open('vscode://anthropic.claude-code/open');
-  open('-b', VSCODE);
-  setTimeout(() => askEditor({ kind: 'new-terminal' }), 400); // let VS Code take focus first
+const CODEX_CLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+export const LAUNCH_KINDS = ['claude-code', 'codex', 'claude-chat', 'chatgpt-chat'];
+export const CLAUDE_OPEN = ['terminal', 'tab', 'app']; // where Claude Code starts: VS Code terminal, VS Code Claude tab, Claude app
+export const CODEX_OPEN = ['app', 'terminal'];        // where Codex starts: the Codex app, or a VS Code terminal
+
+// VS Code on `repo` (its window, opened if needed) or a new empty window, then the companion in that
+// window starts `command` in a new terminal. A window that is still opening picks the request up as it loads.
+const CODE_CLI = process.env.DECK_CODE ?? '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code'; // tests swap in a stub
+function inVSCode(repo, command, tab = false) {
+  execFile(CODE_CLI, repo ? [repo] : ['-n'], () => {}); // the repo's own window (opened if needed), or a new empty one
+  if (tab) return setTimeout(() => open('vscode://anthropic.claude-code/open'), 1500);
+  setTimeout(() => askEditor({ kind: 'new-terminal', folder: repo ?? null, command }), 400);
 }
+
+// Starts something new: `kind` is one of LAUNCH_KINDS; `repo` a local folder or null (no repo / new);
+// `claudeOpen` and `codexOpen` are the person's settings. A chat is always a new chat.
+export function launch(kind, { repo = null, claudeOpen = 'terminal', codexOpen = 'app' } = {}) {
+  if (repo && !path.isAbsolute(repo)) repo = null;
+  if (kind === 'claude-chat') return open('claude://claude.ai/new');
+  if (kind === 'chatgpt-chat') return open('https://chatgpt.com/'); // the ChatGPT app takes no outside link to a new chat
+  if (kind === 'codex') {
+    if (codexOpen === 'terminal') return inVSCode(repo, fs.existsSync(CODEX_CLI) ? `'${CODEX_CLI}'` : 'codex');
+    return open('-b', CODEX_APP, 'codex://threads/new'); // the app picks its own folder
+  }
+  if (claudeOpen === 'app') return open('claude://code/new');
+  return inVSCode(repo, 'claude', claudeOpen === 'tab');
+}
+
+// The old single New key setting, kept for configs that still have it.
+export const newSession = (mode = 'app') => launch('claude-code', { claudeOpen: mode });

@@ -177,3 +177,29 @@ test('a source set to leave as soon as pressed drops a pressed key; turning on C
     await page.locator('#sources label', { hasText: 'Claude chats' }).locator('input').check();
     await deck.until(() => cfg().on?.includes('claude:chat') && Number.isFinite(cfg().onAt?.['claude:chat']), 'Claude chats on, with its time');
   }));
+
+test('the picker starts Claude Code in the repo chosen, and refuses a repo it does not know', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-'));
+  return withPage({ autoKeys: 1, sessions: [record('a', { project: repo, title: 'TASKA' })], config: { claudeOpen: 'terminal' } }, async (page, deck) => {
+    await page.goto(new URL('new', deck.setupUrl).href);
+    await page.getByRole('radio', { name: /Claude Code/ }).click();
+    await page.getByRole('option', { name: new RegExp(path.basename(repo)) }).click();
+    await page.getByRole('button', { name: /Start/ }).click();
+    await deck.until(() => deck.opened().includes(repo), 'VS Code opened on the repo');
+    await deck.until(() => fs.existsSync(path.join(deck.deckDir, 'focus.json')), 'the companion asked to start claude');
+    const ask = JSON.parse(fs.readFileSync(path.join(deck.deckDir, 'focus.json'), 'utf8'));
+    assert.deepEqual([ask.kind, ask.folder, ask.command], ['new-terminal', repo, 'claude']);
+    const bad = await deck.api('/api/launch', { body: { kind: 'claude-code', repo: '/etc' } });
+    assert.equal(bad.status, 400);
+  });
+});
+
+test('a key is made a New key from its panel, and back to showing sessions', () =>
+  withPage({ autoKeys: 2, sessions: [record('a', { title: 'AAA' })] }, async (page, deck) => {
+    await deck.until(() => shows(deck, 'payments') || deck.images.size >= 2, 'first paint');
+    await page.locator('#deck [data-row="0"][data-col="1"]').click();
+    await page.locator('#key-panel select[name=role]').selectOption('chatgpt-chat');
+    await deck.until(() => deck.texts('k1').includes('ChatGPT'), 'the key reads ChatGPT');
+    await page.locator('#key-panel select[name=role]').selectOption('sessions');
+    await deck.until(() => !deck.texts('k1').includes('ChatGPT'), 'back to a session key');
+  }));

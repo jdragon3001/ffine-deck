@@ -35,8 +35,8 @@ for (const dir of fs.existsSync(PROFILES) ? fs.readdirSync(PROFILES) : []) {
       const at = `${col},${row}`;
       if (actions[at] && !OURS.test(actions[at].UUID)) continue;
       const [uuid, name, image] = at === NEW_AT
-        ? ['com.jacc.claudedeck.new', 'New session', 'images/new']
-        : ['com.jacc.claudedeck.session', 'Agent session', 'images/session'];
+        ? ['com.jacc.claudedeck.new', 'New key', 'images/new']
+        : ['com.jacc.claudedeck.session', 'Session key', 'images/session'];
       if (actions[at]?.UUID === uuid) {
         const states = actions[at].States?.length ? actions[at].States : [{ Image: image }];
         if (states.every(st => st.TitleAlignment === TITLE.TitleAlignment && st.FontSize === TITLE.FontSize)) continue;

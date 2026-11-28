@@ -1,5 +1,6 @@
 // Runs in every VS Code window. When the deck writes ~/.claude/deck/focus.json, the window that
-// owns that Claude session raises itself and shows its terminal or Claude tab.
+// owns that Claude session raises itself and shows its terminal or Claude tab; or, for a new session,
+// the window for the chosen folder (or a new empty window) starts claude or codex in a new terminal.
 const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
@@ -25,11 +26,16 @@ async function ownTerminal(ancestors) {
 
 async function handle(request) {
   if (request.kind === 'new-terminal') {
-    if (!vscode.window.state.focused) return;
-    const t = vscode.window.createTerminal({ name: 'Claude' });
+    const folders = (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath.replace(/\/+$/, ''));
+    // The window for that folder; with no folder, an empty window; an old request without one, the focused window.
+    const mine = request.folder ? folders.includes(request.folder.replace(/\/+$/, ''))
+      : 'folder' in request ? folders.length === 0 : vscode.window.state.focused;
+    if (!mine) return false;
+    const command = typeof request.command === 'string' ? request.command : 'claude';
+    const t = vscode.window.createTerminal({ name: /codex/.test(command) ? 'Codex' : 'Claude', cwd: request.folder || undefined });
     t.show();
-    t.sendText('claude');
-    return;
+    t.sendText(command);
+    return true;
   }
   if (request.kind !== 'focus') return;
   const ancestors = request.ancestors ?? [];
@@ -50,15 +56,21 @@ async function handle(request) {
 function activate(context) {
   fs.mkdirSync(DECK_DIR, { recursive: true });
   let last = 0;
-  const watcher = fs.watch(DECK_DIR, (_, name) => {
-    if (name !== 'focus.json') return;
+  // A new session's window may still be opening when the request is written, so those stay fresh longer.
+  const fresh = request => Date.now() - request.at <= (request.kind === 'new-terminal' ? 20000 : 3000);
+  const check = () => {
     try {
       const request = JSON.parse(fs.readFileSync(REQUEST, 'utf8'));
-      if (request.at <= last || Date.now() - request.at > 3000) return; // once, and only fresh
+      if (request.at <= last || !fresh(request) || request.done) return; // once, and only fresh
       last = request.at;
-      handle(request);
+      Promise.resolve(handle(request)).then(took => {
+        // Mark a new session as started, so a window that opens a moment later does not start it again.
+        if (took) fs.writeFileSync(REQUEST, JSON.stringify({ ...request, done: true }));
+      });
     } catch {}
-  });
+  };
+  check(); // this window may be the one just opened for the request
+  const watcher = fs.watch(DECK_DIR, (_, name) => { if (name === 'focus.json') check(); });
   context.subscriptions.push({ dispose: () => watcher.close() });
 }
 

@@ -1,4 +1,5 @@
-// The "Claude session" key: reads the session records and paints each key from the board rules.
+// The session key: reads the session records and paints each key from the board rules; a key the
+// dashboard made a New key starts something instead.
 import os from 'node:os';
 import fs from 'node:fs';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
@@ -6,6 +7,7 @@ import { visible, layout, mostUrgent, shownState, label, projectName } from './b
 import { logoFor } from './logos.mjs';
 import { keyImage } from './key-image.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
+import { newFace, startNew } from './launcher.mjs';
 
 // The time the rules use. Tests set DECK_CLOCK to a file holding a time in ms to move the clock.
 function now() {
@@ -46,10 +48,13 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
 
   // The face (PNG) and title of every key in `placed`, from the board rules; touches no deck state.
   // Images are cached by what they show, since drawing a PNG costs a few milliseconds.
-  function facesFor(placed) {
+  function facesFor(all) {
+    const faces = new Map();
+    // Keys the dashboard made New keys start something; the rest show sessions.
+    for (const key of all.filter(k => launcherOf(k.context))) faces.set(key.context, newFace(launcherOf(key.context), config.keyColor ?? null));
+    const placed = all.filter(k => !launcherOf(k.context));
     const shown = visible(sessions, { now: now(), seen, ...config });
     const result = layout(placed, shown, { slots, group: config.order === 'grouped' });
-    const faces = new Map();
     for (const key of placed) {
       const list = result.assigned.get(key.context) ?? [];
       const top = mostUrgent(list, seen);
@@ -98,6 +103,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     holds.set(context, hold);
   }
 
+  const launcherOf = context => config.launchers?.[context] ?? null;
+
   const colorOf = repo => config.colors?.[repo] ?? config.keyColor ?? null;
 
   const drawn = new Map(); // what a face shows -> PNG data URL
@@ -132,8 +139,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     const placed = real ? placedKeys() : Array.from({ length: 15 }, (_, i) =>
       ({ context: `preview-${i}`, row: Math.floor(i / 5), column: i % 5, folder: '' }));
     const { faces, assigned: on } = facesFor(placed);
-    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, ...faces.get(k.context),
-      ids: (on.get(k.context) ?? []).map(x => x.id) })) };
+    return { real, keys: placed.map(k => ({ context: k.context, row: k.row, column: k.column, ...faces.get(k.context),
+      ids: (on.get(k.context) ?? []).map(x => x.id), launcher: launcherOf(k.context) })) };
   }
 
   function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }
@@ -165,7 +172,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); },
     keyDown: ({ context }) => {
       downAt.set(context, Date.now());
-      startHold(context);
+      if (!launcherOf(context)) startHold(context);
     },
     keyUp: ({ context }) => {
       const held = Date.now() - (downAt.get(context) ?? Date.now());
@@ -173,6 +180,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       const hold = holds.get(context);
       if (hold) { clearInterval(hold.timer); holds.delete(context); painted.delete(context); paint(); }
       if (hold?.done) return; // already hidden while held
+      if (launcherOf(context)) return held >= LONG_PRESS_MS ? openUrl(setupUrl) : startNew(launcherOf(context), { setupUrl });
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
