@@ -10,7 +10,8 @@ const PALETTES = {
   cat:   { k: [43, 35, 32], o: [244, 162, 89], s: [217, 130, 43], w: [255, 243, 227], p: [255, 158, 176], e: [43, 35, 32], g: [120, 200, 90] },
   dog:   { k: [43, 35, 32], w: [255, 246, 232], b: [168, 102, 52], d: [120, 70, 35], n: [43, 35, 32], p: [255, 122, 138], e: [43, 35, 32] },
   gecko: { k: [33, 60, 30], g: [108, 194, 74], d: [63, 143, 46], y: [185, 229, 140], e: [20, 20, 20], h: [255, 255, 255], p: [255, 110, 150] },
-  robot: { k: [30, 33, 64], m: [168, 176, 196], l: [214, 220, 235], b: [94, 106, 210], e: [120, 230, 255], a: [47, 211, 107], r: [255, 90, 90], t: [60, 64, 80] },
+  robot: { k: [30, 33, 64], m: [168, 176, 196], l: [214, 220, 235], b: [94, 106, 210], e: [120, 230, 255], a: [47, 211, 107], r: [255, 90, 90], t: [60, 64, 80],
+    y: [255, 214, 77], o: [255, 140, 50] },
 };
 
 // Each frame: 14 rows of 16 characters.
@@ -462,6 +463,52 @@ for (const [pet, f] of Object.entries(FRAMES)) {
   f.jump = f.walk3;
   f.bob = lift(f.sit, 2);
 }
+// The dog's gallop: stretched out (front legs reaching, back legs pushing), then bunched up. It leaps
+// stretched out and lands bunched, front paws first.
+FRAMES.dog.run1 = [
+  '................',
+  '................',
+  '...........kkkk.',
+  '..........kwwwwk',
+  'k........kbkwewk',
+  'kbk......kbkwwwn',
+  '.kbkkkkkkkbkwwwk',
+  '..kwwbbbwwkkwppk',
+  '..kwbbbbbwwwwwk.',
+  '..kwwbbbwwwwwkk.',
+  '.kwkkkkkkkkkkwk.',
+  'kwk..........kwk',
+  'kk............kk',
+  '................',
+];
+FRAMES.dog.run2 = [
+  '................',
+  '...........kkkk.',
+  '..........kwwwwk',
+  '.k.......kbkwewk',
+  'kbk......kbkwwwn',
+  '.kbk.....kbkwwwk',
+  '..kbkkkkkkkkwppk',
+  '...kwwbbbwwwwwk.',
+  '...kwbbbbbwwwwk.',
+  '...kwwbbbwwwwwk.',
+  '.....kwkkkkwk...',
+  '......kwk.kwk...',
+  '.......kkkk.....',
+  '................',
+];
+FRAMES.dog.leap = FRAMES.dog.run1;
+FRAMES.dog.land = FRAMES.dog.run2;
+// The robot rolls on two round wheels whose hubs turn; on its jetpack the wheels tuck in and flames flicker.
+// Three-row wheels (a dark rim round a hub) under a two-row body; rolling, the hub turns dark and light.
+const WHEELS = ['.....kkk..kkk...', '.....kmk..kmk...', '.....kkk..kkk...'];
+for (const [name, rows] of Object.entries(FRAMES.robot)) {
+  if (Array.isArray(rows) && rows.length === 14) FRAMES.robot[name] = [...rows.slice(0, 11), ...WHEELS];
+}
+FRAMES.robot.walk1 = [...FRAMES.robot.walk1.slice(0, 11), WHEELS[0], '.....ktk..ktk...', WHEELS[2]];
+FRAMES.robot.walk3 = [...FRAMES.robot.walk3.slice(0, 11), WHEELS[0], '.....kmk..kmk...', WHEELS[2]];
+FRAMES.robot.jet1 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkk....', '......kyk.kyk...', '.......o...o....'];
+FRAMES.robot.jet2 = [...FRAMES.robot.sit.slice(0, 11), '......kkkkkk....', '......kok.kok...', '......y.y.y.y...'];
 FRAMES.cat.groom = FRAMES.cat.blink.map((r, i) => (i === 7 ? '........kwwwpwk.' : i === 8 ? '..kk...kwwoowok.' : r));
 FRAMES.robot.beep = FRAMES.robot.sit.map((r, i) => (i === 0 ? r.replace('a', 'r') : r));
 FRAMES.robot.scan = FRAMES.robot.sit.map(r => r.replace('klkeekeekk', 'kleekeekkk'));
@@ -476,3 +523,8 @@ export function frame(pet, pose, left = false) {
   });
 }
 export const effect = name => (EFFECTS[name] ?? EFFECTS.sparkle).map(row => [...row].map(ch => FX_COLORS[ch] ?? null));
+
+// Turning a sprite for climbing: on a wall its feet face the wall, on the ceiling they face up.
+export const rotateCW = rows => rows[0].map((_, x) => rows.map(r => r[x]).reverse());
+export const rotateCCW = rows => rows[0].map((_, x) => rows.map(r => r[r.length - 1 - x]));
+export const flipV = rows => [...rows].reverse();

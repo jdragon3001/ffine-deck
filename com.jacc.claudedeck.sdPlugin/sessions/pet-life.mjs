@@ -1,49 +1,76 @@
-// Pure: the deck pet's behaviour. It lives on the empty keys of a deck where keys are KEY px square with
-// GAP px between them (the real deck's gap is about a fifth of a key), and moves in deck-wide pixels: it
-// walks along a row through the gap between two empty keys (out of sight while in the gap, as if under
-// the frame) and jumps between rows in one arc (crouch, fly, land with a little dust).
+// Pure: the deck pet's behaviour. It lives on the empty keys of a deck whose keys are KEY px square with
+// GAP px between them (the real deck's gap is about a fifth of a key), and moves in deck-wide pixels, so
+// going from key to key it passes through the gap, out of sight for a moment as if under the frame.
 //
-// It sits, blinks and fidgets; every few seconds it paces, wanders a key or two, looks over its shoulder
-// or does its own thing (the cat grooms and stretches, the dog wags and bows, the gecko does push-ups and
-// flicks its tongue, the robot scans and beeps). It is curious: when you press a key, or a session lands,
-// finishes or needs you, it goes to look (from an empty key next to it) with a "?", a sparkle or a "!".
-// A press on its own key makes it happy; a press on another empty key calls it over. It naps after a quiet
-// spell and is away when no key is empty, coming back with a puff.
+// Each animal gets around its own way:
+//   cat    walks; changes rows with a springy jump (crouch, arc, land).
+//   dog    gallops (stretched out, bunched up, with a bounce); leaps between rows front legs first.
+//   gecko  creeps; never jumps: climbs the side wall, through the gap, onto the next key, and likes to
+//          hang from a key's ceiling for a while.
+//   robot  rolls on two wheels; flies between rows (straight or diagonal) on a little jetpack.
+// It sits, blinks and fidgets, and every few seconds paces, wanders a key or two, looks over its shoulder
+// or does its own thing. It is curious about keys you press and sessions that arrive, finish or need you.
+// A press on its key makes it happy; a press on another empty key calls it over. It naps after a quiet
+// spell, and is away when no key is empty, coming back with a puff.
 //
-// The world: { keys: [{ context, row, column }] } (the empty keys) and { all: [...] } (every key).
-// `step(pet, dt, world, rand)` advances it dt ms; `overlay(pet, world, context)` is what one key draws.
-import { frame, effect, SCALE, W, H } from './pets.mjs';
+// The pet is a sprite box (top-left x, y in deck pixels) facing one of four ways: 'floor' (feet down),
+// 'wallL' / 'wallR' (feet against that wall, `up` says which way its head points), 'ceiling' (feet up).
+// The world: { keys: [{ context, row, column }] } (the empty keys) and { all } (every key).
+import { frame, effect, SCALE, W, H, rotateCW, rotateCCW, flipV } from './pets.mjs';
 
 export const KEY = 144, GAP = 29, PITCH = KEY + GAP;
-const PW = W * SCALE, PH = H * SCALE;      // 64 x 56
+const PW = W * SCALE, PH = H * SCALE;      // 64 x 56 standing; 56 x 64 on a wall
 const GROUND = 126;                         // feet, px below a key's top
-const SPEED = 0.034;                        // px per ms walking: across a key and its gap in about 5 s
-const STRIDE = 130;                         // ms per walking frame
+const INSET = 4;                            // how close it gets to a wall or the ceiling
 const NAP_AFTER = 4 * 60e3;
-const CURIOUS_GAP = 1500;                   // at most one curious trip this often
+const CURIOUS_GAP = 1500;
+
+// px per ms for each way of moving, and ms per animation frame
+const SPEED = { walk: 0.028, run: 0.085, crawl: 0.022, climb: 0.02, roll: 0.032, jet: 0.07 };
+const FRAME_MS = { walk: 130, run: 90, crawl: 150, climb: 150, roll: 120, jet: 90 };
+const GAIT = { cat: 'walk', dog: 'run', gecko: 'crawl', robot: 'roll' };
 
 const pick = (rand, list) => list[Math.floor(rand() * list.length) % list.length];
 const between = (rand, a, b) => a + rand() * (b - a);
 const ox = k => k.column * PITCH, oy = k => k.row * PITCH; // a key's top-left in deck pixels
-const home = k => ({ X: ox(k) + (KEY - PW) / 2, Y: oy(k) + GROUND });
+const floorY = k => oy(k) + GROUND - PH;
+const homeX = k => ox(k) + (KEY - PW) / 2;
+const size = orient => (orient === 'wallL' || orient === 'wallR' ? { w: PH, h: PW } : { w: PW, h: PH });
 
 export function createPet(kind, rand = Math.random) {
-  return { kind, X: 0, Y: 0, at: null, left: false, mode: 'away', t: 0, queue: [], act: null,
+  return { kind, x: 0, y: 0, orient: 'floor', left: false, up: true, at: null, mode: 'away', t: 0, queue: [], act: null,
     next: between(rand, 2e3, 5e3), blinkIn: between(rand, 2e3, 5e3), blink: 0, quiet: 0, curiousAt: -1e9, clock: 0, fx: [] };
 }
 
 const keyOf = (world, context) => world.keys.find(k => k.context === context);
 const anyKey = (world, context) => (world.all ?? world.keys).find(k => k.context === context);
-const fx = (pet, name, X, Y, life, rise = false) => pet.fx.push({ name, X, Y, age: 0, life, rise });
-const above = pet => ({ X: pet.left ? pet.X + 6 : pet.X + PW - 22, Y: pet.Y - PH - 6 });
-
-// Moves between neighbouring empty keys: along the row (walk), or to the row above or below, straight
-// or diagonal (jump). A route is a list of keys from the pet's key to `goal`, found breadth first.
-function neighbours(world, k) {
-  return world.keys.filter(o => o !== k && Math.abs(o.row - k.row) <= 1 && Math.abs(o.column - k.column) <= 1
-    && !(o.row === k.row && Math.abs(o.column - k.column) !== 1));
+const center = pet => { const { w, h } = size(pet.orient); return { x: pet.x + w / 2, y: pet.y + h / 2 }; };
+const fx = (pet, name, x, y, life, rise = false) => pet.fx.push({ name, X: x, Y: y, age: 0, life, rise });
+function above(pet) {
+  const c = center(pet);
+  if (pet.orient !== 'floor') return { x: c.x - 8, y: c.y - 8 };
+  return { x: pet.left ? pet.x + 6 : pet.x + PW - 22, y: pet.y - 6 };
 }
-function route(world, from, goal, limit = 6) {
+const dust = pet => { const c = center(pet); fx(pet, 'dust', c.x - 8, pet.y + size(pet.orient).h - 12, 380); };
+const puff = pet => { const c = center(pet); fx(pet, 'puff1', c.x - 8, c.y - 8, 450); };
+
+// The key the pet is on: the one whose square, widened by half the gap, holds its middle.
+function keyUnder(world, pet) {
+  const c = center(pet);
+  return world.keys.find(k => c.x >= ox(k) - GAP / 2 && c.x < ox(k) + KEY + GAP / 2 && c.y >= oy(k) - GAP / 2 && c.y < oy(k) + KEY + GAP / 2);
+}
+
+// Moves between neighbouring empty keys. The gecko only goes straight (along a row, or up or down a wall);
+// the others can also change rows diagonally.
+function neighbours(pet, world, k) {
+  return world.keys.filter(o => {
+    const dr = Math.abs(o.row - k.row), dc = Math.abs(o.column - k.column);
+    if (o === k || dr > 1 || dc > 1) return false;
+    if (pet.kind === 'gecko') return dr + dc === 1;
+    return !(dr === 0 && dc !== 1);
+  });
+}
+function route(pet, world, from, goal, limit = 6) {
   const prev = new Map([[from.context, null]]), queue = [from];
   while (queue.length) {
     const k = queue.shift();
@@ -52,112 +79,191 @@ function route(world, from, goal, limit = 6) {
       for (let c = k; c; c = prev.get(c.context)) path.unshift(c);
       return path.length - 1 <= limit ? path : null;
     }
-    for (const n of neighbours(world, k)) if (!prev.has(n.context)) { prev.set(n.context, k); queue.push(n); }
+    for (const n of neighbours(pet, world, k)) if (!prev.has(n.context)) { prev.set(n.context, k); queue.push(n); }
   }
   return null;
 }
 
-// The actions that walk or jump along `path` (from the pet's own key), arriving at `endX` on the last key.
+// Back down to the floor of its key from a wall or the ceiling (the gecko's climbing).
+function toFloor(pet, k) {
+  if (pet.orient === 'floor' || !k) return [];
+  const acts = [];
+  const right = pet.orient !== 'wallL';
+  const wallX = right ? ox(k) + KEY - PH - INSET : ox(k) + INSET;
+  if (pet.orient === 'ceiling') {
+    acts.push({ type: 'move', to: { x: ox(k) + KEY - PW - INSET, y: oy(k) + INSET }, gait: 'crawl' });
+    acts.push({ type: 'orient', orient: 'wallR', up: false, at: { x: wallX, y: oy(k) + INSET } });
+  }
+  acts.push({ type: 'move', to: { x: wallX, y: oy(k) + GROUND - PW }, gait: 'climb' });
+  acts.push({ type: 'orient', orient: 'floor', at: { x: right ? ox(k) + KEY - PW - INSET : ox(k) + INSET, y: floorY(k) } });
+  return acts;
+}
+
+// The moves that take it along `path` (a list of keys starting with its own), ending at `endX` on the last.
 function travel(pet, path, endX = null) {
   const acts = [];
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i], last = i === path.length - 1;
-    const X = last && endX != null ? endX : home(b).X;
-    if (a.row === b.row) acts.push({ type: 'walk', toX: X, key: b.context });
-    else acts.push({ type: 'jump', to: { X, Y: oy(b) + GROUND }, key: b.context });
+    const x = last && endX != null ? endX : homeX(b), y = floorY(b);
+    if (a.row === b.row) {
+      acts.push({ type: 'move', to: { x, y }, gait: GAIT[pet.kind] ?? 'walk', key: b.context });
+    } else if (pet.kind === 'gecko') {
+      // Over to the right-hand wall, up or down it through the gap, and back onto the floor.
+      const up = b.row < a.row, wallX = ox(a) + KEY - PH - INSET;
+      acts.push({ type: 'move', to: { x: ox(a) + KEY - PW - INSET, y: floorY(a) }, gait: 'crawl' });
+      acts.push({ type: 'orient', orient: 'wallR', up, at: { x: wallX, y: oy(a) + GROUND - PW } });
+      acts.push({ type: 'move', to: { x: wallX, y: oy(b) + GROUND - PW }, gait: 'climb', key: b.context });
+      acts.push({ type: 'orient', orient: 'floor', at: { x: ox(b) + KEY - PW - INSET, y: floorY(b) } });
+      acts.push({ type: 'move', to: { x, y }, gait: 'crawl', key: b.context });
+    } else if (pet.kind === 'robot') {
+      acts.push({ type: 'move', to: { x, y }, gait: 'jet', key: b.context });
+    } else {
+      acts.push({ type: 'jump', to: { x, y }, style: pet.kind, key: b.context });
+    }
   }
   return acts;
 }
 
 function begin(pet, acts) { pet.queue = acts; pet.act = null; pet.mode = 'busy'; pet.t = 0; }
 function settle(pet, mode = 'sit') { pet.mode = mode; pet.t = 0; pet.queue = []; pet.act = null; }
+function standOn(pet, k, x = homeX(k)) { pet.orient = 'floor'; pet.x = x; pet.y = floorY(k); pet.at = k.context; }
 
-// Appear on an empty key (with a puff) when it has none or its key was taken; move off a key that a
-// session took (jumping or walking to an empty neighbour if there is one).
+// Appear on an empty key (with a puff) when it has none; move off a key a session took, to an empty
+// neighbour if there is one, else pop over to another empty key.
 function place(pet, world, rand) {
   if (!world.keys.length) { pet.at = null; if (pet.mode !== 'away') settle(pet, 'away'); return; }
-  const mine = pet.at && keyOf(world, pet.at);
-  if (mine) return;
+  if (pet.at && keyOf(world, pet.at)) return;
   const was = pet.at && anyKey(world, pet.at);
-  const near = was && neighbours({ keys: [...world.keys, was] }, was).filter(k => k !== was);
-  if (was && near?.length && pet.mode !== 'away') {
-    const to = pick(rand, near);
-    pet.at = to.context;
-    begin(pet, travel(pet, [was, to]));
-    return;
+  if (was && pet.mode !== 'away' && pet.orient === 'floor') {
+    const near = neighbours(pet, { keys: [...world.keys, was] }, was);
+    if (near.length) {
+      const to = pick(rand, near);
+      begin(pet, travel(pet, [was, to]));
+      pet.at = to.context;
+      return;
+    }
   }
   const k = pick(rand, world.keys);
-  ({ X: pet.X, Y: pet.Y } = home(k));
-  pet.at = k.context; pet.left = rand() < 0.5;
-  fx(pet, 'puff1', pet.X + PW / 2 - 8, pet.Y - 30, 450);
+  standOn(pet, k); pet.left = rand() < 0.5;
+  puff(pet);
   settle(pet);
 }
 
-// The pet's own repertoire, as pose sequences.
-const SPECIALS = {
-  cat: [[['groom', 900], ['blink', 200], ['groom', 700], ['sit', 300]], [['crouch', 1100], ['blink', 250], ['sit', 300]], [['fidget', 500], ['sit', 300], ['fidget', 500]]],
-  dog: [[['fidget', 160], ['sit', 160], ['fidget', 160], ['sit', 160], ['fidget', 160], ['sit', 160]], [['crouch', 900], ['happy', 500], ['sit', 300]]],
-  gecko: [[['bob', 220], ['sit', 220], ['bob', 220], ['sit', 220], ['bob', 220], ['sit', 300]], [['fidget', 260], ['sit', 400], ['fidget', 260]]],
-  robot: [[['scan', 500], ['sit', 300], ['fidget', 500], ['sit', 300]], [['beep', 300], ['sit', 200], ['beep', 300]]],
-};
-
-function idle(pet, world, rand) {
+// Each pet's own idle moves.
+function special(pet, world, rand) {
   const k = keyOf(world, pet.at);
-  const roll = rand();
-  if (roll < 0.28) { // pace about its own key
-    const X = ox(k) + between(rand, 6, KEY - PW - 6);
-    if (Math.abs(X - pet.X) > 18) begin(pet, [{ type: 'walk', toX: X, key: k.context }]);
-  } else if (roll < 0.62) { // wander a key or two
-    const reach = world.keys.filter(o => o !== k).map(o => route(world, k, o, 2)).filter(Boolean);
-    if (reach.length) begin(pet, travel(pet, pick(rand, reach), null));
-  } else if (roll < 0.76) { // a look over its shoulder
-    begin(pet, [{ type: 'face', left: !pet.left }, { type: 'pose', pose: 'sit', ms: between(rand, 700, 1400) }, { type: 'face', left: pet.left }]);
-  } else { // its own thing
-    const seq = pick(rand, SPECIALS[pet.kind] ?? SPECIALS.cat);
-    begin(pet, seq.map(([pose, ms]) => ({ type: 'pose', pose, ms })));
-    if (pet.kind === 'robot' && seq[0][0] === 'beep') fx(pet, 'note', above(pet).X, above(pet).Y, 1200, true);
+  const poses = list => list.map(([pose, ms]) => ({ type: 'pose', pose, ms }));
+  switch (pet.kind) {
+    case 'cat': return pick(rand, [
+      poses([['groom', 900], ['blink', 200], ['groom', 700], ['sit', 300]]),
+      poses([['crouch', 1100], ['blink', 250], ['sit', 300]]),
+      poses([['fidget', 500], ['sit', 300], ['fidget', 500]]),
+    ]);
+    case 'dog': {
+      // Zoomies: dashing from wall to wall a few times, then a happy sit.
+      const zoom = [];
+      for (let i = 0; i < 3; i++) zoom.push({ type: 'move', to: { x: i % 2 ? ox(k) + INSET : ox(k) + KEY - PW - INSET, y: floorY(k) }, gait: 'run' });
+      zoom.push({ type: 'move', to: { x: homeX(k), y: floorY(k) }, gait: 'run' }, { type: 'pose', pose: 'happy', ms: 600 });
+      return pick(rand, [
+        poses([['fidget', 150], ['sit', 150], ['fidget', 150], ['sit', 150], ['fidget', 150], ['sit', 150]]),
+        poses([['crouch', 900], ['happy', 500], ['sit', 300]]),
+        zoom,
+      ]);
+    }
+    case 'gecko': {
+      // Up the wall to the ceiling, along it a little, a hang (it comes back down on its next move).
+      const wallX = ox(k) + KEY - PH - INSET;
+      const climb = [
+        { type: 'move', to: { x: ox(k) + KEY - PW - INSET, y: floorY(k) }, gait: 'crawl' },
+        { type: 'orient', orient: 'wallR', up: true, at: { x: wallX, y: oy(k) + GROUND - PW } },
+        { type: 'move', to: { x: wallX, y: oy(k) + INSET }, gait: 'climb' },
+        { type: 'orient', orient: 'ceiling', at: { x: ox(k) + KEY - PW - INSET, y: oy(k) + INSET } },
+        { type: 'move', to: { x: ox(k) + between(rand, INSET, KEY - PW - 30), y: oy(k) + INSET }, gait: 'crawl' },
+        ...poses([['sit', between(rand, 2500, 5000)], ['fidget', 300], ['sit', between(rand, 1500, 3000)]]),
+      ];
+      return pick(rand, [
+        climb,
+        poses([['bob', 220], ['sit', 220], ['bob', 220], ['sit', 220], ['bob', 220], ['sit', 300]]),
+        poses([['fidget', 260], ['sit', 400], ['fidget', 260]]),
+      ]);
+    }
+    case 'robot': return pick(rand, [
+      poses([['scan', 500], ['sit', 300], ['fidget', 500], ['sit', 300]]),
+      [{ type: 'fx', name: 'note', rise: true, ms: 1200 }, ...poses([['beep', 300], ['sit', 200], ['beep', 300]])],
+      [{ type: 'move', to: { x: pet.x, y: pet.y - 22 }, gait: 'jet' }, { type: 'pose', pose: 'jet', ms: 700 }, { type: 'move', to: { x: pet.x, y: pet.y }, gait: 'jet' }],
+    ]);
+    default: return [];
   }
 }
 
-// The current action moves on by dt; true when it is finished.
+function idle(pet, world, rand) {
+  const k = keyOf(world, pet.at);
+  if (pet.orient !== 'floor') { begin(pet, toFloor(pet, k)); return; } // back down from the ceiling
+  const roll = rand();
+  const gait = GAIT[pet.kind] ?? 'walk';
+  if (roll < 0.26) { // pacing about its own key (the dog trots rather than gallops)
+    const x = ox(k) + between(rand, INSET + 2, KEY - PW - INSET - 2);
+    if (Math.abs(x - pet.x) > 18) begin(pet, [{ type: 'move', to: { x, y: floorY(k) }, gait: gait === 'run' ? 'walk' : gait }]);
+  } else if (roll < 0.58) { // wander a key or two
+    const reach = world.keys.filter(o => o !== k).map(o => route(pet, world, k, o, 2)).filter(Boolean);
+    if (reach.length) begin(pet, travel(pet, pick(rand, reach)));
+  } else if (roll < 0.7) { // a look over its shoulder
+    begin(pet, [{ type: 'face', left: !pet.left }, { type: 'pose', pose: 'sit', ms: between(rand, 700, 1400) }, { type: 'face', left: pet.left }]);
+  } else {
+    begin(pet, special(pet, world, rand));
+  }
+}
+
+// The current action moves on by dt: true when finished, 'abort' when its key is no longer empty.
 function act(pet, a, dt, world) {
   if (a.key && !keyOf(world, a.key)) return 'abort';
-  if (a.type === 'hop') { a.type = 'jump'; a.to = { X: pet.X, Y: pet.Y }; } // a jump on the spot
-  if (a.type === 'walk') {
-    const d = a.toX - pet.X;
-    pet.left = d < 0;
-    pet.X += Math.sign(d) * Math.min(Math.abs(d), SPEED * dt);
-    return Math.abs(a.toX - pet.X) < 0.5;
+  if (a.type === 'hop') {
+    // On the spot: a jump for the cat and dog, a push-up for the gecko, a short hover for the robot.
+    if (pet.kind === 'gecko') Object.assign(a, { type: 'pose', pose: 'bob', ms: 500 });
+    else if (pet.kind === 'robot') Object.assign(a, { type: 'pose', pose: 'jet', ms: 600 });
+    else Object.assign(a, { type: 'jump', to: { x: pet.x, y: pet.y }, style: pet.kind });
   }
+  if (a.type === 'move') {
+    const dx = a.to.x - pet.x, dy = a.to.y - pet.y, dist = Math.hypot(dx, dy);
+    if (pet.orient === 'floor' || pet.orient === 'ceiling') { if (Math.abs(dx) > 0.5) pet.left = dx < 0; }
+    else if (Math.abs(dy) > 0.5) pet.up = dy < 0;
+    // The jetpack eases in and out; everything else moves at an even pace.
+    let v = SPEED[a.gait] ?? SPEED.walk;
+    if (a.gait === 'jet') { a.total ??= dist || 1; const f = 1 - dist / a.total; v *= 0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, f))); }
+    const stepLen = Math.min(dist, v * dt);
+    if (dist > 0) { pet.x += dx / dist * stepLen; pet.y += dy / dist * stepLen; }
+    return dist - stepLen < 0.5;
+  }
+  if (a.type === 'orient') { pet.orient = a.orient; if (a.up != null) pet.up = a.up; pet.x = a.at.x; pet.y = a.at.y; return true; }
   if (a.type === 'jump') {
     a.t = (a.t ?? 0) + dt;
     if (!a.from) {
-      a.from = { X: pet.X, Y: pet.Y };
-      const dist = Math.hypot(a.to.X - a.from.X, a.to.Y - a.from.Y);
-      a.air = 450 + dist * 2.4;                                   // a longer jump takes a little longer
-      // A parabola from start to landing whose top is 22 px above the higher of the two:
-      // Y(f) = Y0 + b f + c f^2 with Y(1) = Y1 and its lowest Y (highest point) = apex.
-      const d = a.to.Y - a.from.Y, p = a.from.Y - (Math.min(a.from.Y, a.to.Y) - 22);
+      a.from = { x: pet.x, y: pet.y };
+      const dist = Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y);
+      a.air = (a.style === 'dog' ? 360 : 450) + dist * (a.style === 'dog' ? 2 : 2.4);
+      // A parabola whose top is 22 px above the higher end: y(f) = y0 + b f + c f^2, with y(1) = y1.
+      const d = a.to.y - a.from.y, p = a.from.y - (Math.min(a.from.y, a.to.y) - 22);
       a.c = d + 2 * p + 2 * Math.sqrt(p * (p + d));
       a.b = d - a.c;
-      pet.left = a.to.X < a.from.X || (a.to.X === a.from.X && pet.left);
+      if (a.to.x !== a.from.x) pet.left = a.to.x < a.from.x;
     }
-    const CROUCH = 170, LAND = 160;
+    const CROUCH = a.style === 'dog' ? 130 : 170, LAND = 160;
     if (a.t < CROUCH) { a.pose = 'crouch'; return false; }
     const f = (a.t - CROUCH) / a.air;
     if (f < 1) {
-      a.pose = 'jump';
-      pet.X = a.from.X + (a.to.X - a.from.X) * f;
-      pet.Y = a.from.Y + a.b * f + a.c * f * f;
+      // The dog reaches out front legs first and comes down front paws first; the cat tucks in.
+      a.pose = a.style === 'dog' ? (f < 0.7 ? 'leap' : 'land') : 'jump';
+      pet.x = a.from.x + (a.to.x - a.from.x) * f;
+      pet.y = a.from.y + a.b * f + a.c * f * f;
       return false;
     }
-    if (!a.landed) { a.landed = true; pet.X = a.to.X; pet.Y = a.to.Y; fx(pet, 'dust', pet.X + PW / 2 - 8, pet.Y - 12, 380); }
-    a.pose = 'crouch';
+    if (!a.landed) { a.landed = true; pet.x = a.to.x; pet.y = a.to.y; dust(pet); }
+    a.pose = a.style === 'dog' ? 'land' : 'crouch';
     return a.t >= CROUCH + a.air + LAND;
   }
   if (a.type === 'face') { pet.left = a.left; return true; }
-  if (a.type === 'face-toward') { const k = anyKey(world, a.target); if (k) pet.left = ox(k) + KEY / 2 < pet.X + PW / 2; return true; }
-  if (a.type === 'fx') { const p = above(pet); fx(pet, a.name, p.X, p.Y, a.ms ?? 1400, a.rise); return true; }
+  if (a.type === 'face-toward') { const k = anyKey(world, a.target); if (k) pet.left = ox(k) + KEY / 2 < center(pet).x; return true; }
+  if (a.type === 'fx') { const p = above(pet); fx(pet, a.name, p.x, p.y, a.ms ?? 1400, a.rise); return true; }
   if (a.type === 'pose') { a.t = (a.t ?? 0) + dt; return a.t >= a.ms; }
   return true;
 }
@@ -179,48 +285,61 @@ export function step(pet, dt, world, rand = Math.random) {
     if (!pet.act) { settle(pet); pet.next = between(rand, 2.5e3, 7e3); return pet; }
     if (pet.act.type === 'sleep') { settle(pet, 'sleep'); return pet; }
     const done = act(pet, pet.act, dt, world);
-    if (done === 'abort') { settle(pet); return pet; }
-    if (pet.act.key && (pet.act.type === 'walk' ? Math.abs(pet.X - home(keyOf(world, pet.act.key)).X) < KEY / 2 : pet.act.landed)) pet.at = pet.act.key;
+    if (done === 'abort') {
+      const k = keyOf(world, pet.at);
+      if (k && pet.orient !== 'floor') standOn(pet, k);
+      settle(pet);
+      return pet;
+    }
+    const under = keyUnder(world, pet);
+    if (under) pet.at = under.context;
     if (done) pet.act = null;
     return pet;
   }
   if (pet.mode === 'sleep') {
-    if (pet.t % 2600 < dt) fx(pet, 'z', above(pet).X, above(pet).Y + 8, 2400, true);
+    if (pet.t % 2600 < dt) { const p = above(pet); fx(pet, 'z', p.x, p.y + 8, 2400, true); }
     return pet;
   }
-  if (pet.quiet > NAP_AFTER) { begin(pet, [{ type: 'pose', pose: 'blink', ms: 900 }, { type: 'pose', pose: 'crouch', ms: 500 }]); pet.queue.push({ type: 'sleep' }); }
+  if (pet.quiet > NAP_AFTER) { begin(pet, [{ type: 'pose', pose: 'blink', ms: 900 }, { type: 'pose', pose: 'crouch', ms: 500 }, { type: 'sleep' }]); return pet; }
   if ((pet.next -= dt) <= 0) { pet.next = between(rand, 3e3, 8e3); idle(pet, world, rand); }
   return pet;
 }
 
-// Wake (if napping) and do `acts` after what it is doing now, unless it is mid-jump.
-function interrupt(pet, acts) {
+// Wake (if napping) and do `acts` (after coming down to the floor), unless it is mid-jump or mid-climb
+// to another key, in which case `acts` follow once it gets there.
+function interrupt(pet, world, acts) {
   pet.quiet = 0;
   if (pet.act?.type === 'jump' && !pet.act.landed) { pet.queue = acts; return; }
+  if (pet.orient !== 'floor') {
+    if (pet.act?.gait === 'climb' && pet.act.key) { pet.queue = [...pet.queue.filter(a => a.type === 'orient' || a.key === pet.act.key), ...acts]; return; }
+    begin(pet, [...toFloor(pet, keyOf(world, pet.at)), ...acts]);
+    return;
+  }
   begin(pet, acts);
 }
 
-// A press on an empty key: on the pet's key it is happy (a hop and a heart); elsewhere it comes over by
-// the shortest way, or with a puff when there is no way within a few moves.
+// A press on an empty key: on the pet's key it is happy; elsewhere it comes over the shortest way, or
+// with a puff when there is no way within a few moves.
 export function press(pet, world, context) {
   const target = keyOf(world, context);
   if (!target || pet.kind === 'none') return pet;
-  if (!pet.at) { pet.at = context; ({ X: pet.X, Y: pet.Y } = home(target)); fx(pet, 'puff1', pet.X + PW / 2 - 8, pet.Y - 30, 450); settle(pet); }
+  if (!pet.at) { standOn(pet, target); puff(pet); settle(pet); }
   const from = keyOf(world, pet.at) ?? target;
   const happy = [{ type: 'hop' }, { type: 'fx', name: 'heart', rise: true }, { type: 'pose', pose: 'happy', ms: 1300 }];
-  if (from === target) { interrupt(pet, happy); return pet; }
-  const path = route(world, from, target);
-  if (path) { interrupt(pet, [...travel(pet, path), { type: 'fx', name: 'heart', rise: true }, { type: 'pose', pose: 'happy', ms: 1200 }]); return pet; }
-  fx(pet, 'puff1', pet.X + PW / 2 - 8, pet.Y - 30, 450);
-  pet.at = context; ({ X: pet.X, Y: pet.Y } = home(target));
-  fx(pet, 'puff1', pet.X + PW / 2 - 8, pet.Y - 30, 450);
-  interrupt(pet, happy);
+  if (from === target) { interrupt(pet, world, happy); return pet; }
+  const path = pet.orient === 'floor' ? route(pet, world, from, target) : null;
+  if (path) { interrupt(pet, world, [...travel(pet, path), ...happy.slice(1)]); return pet; }
+  puff(pet);
+  standOn(pet, target);
+  puff(pet);
+  settle(pet);
+  interrupt(pet, world, happy);
   return pet;
 }
 
-// Something happened on another key (`context`): pressed ('look'), a session arrived ('look'), finished
-// ('done') or needs the person ('blocked'). It goes to an empty key next to that one, if it can get there
-// in a couple of moves, faces it and shows a "?", a sparkle (with a happy hop) or a "!".
+// Something happened on another key: pressed or a session arrived ('look'), it finished ('done') or needs
+// the person ('blocked'). The pet goes to an empty key beside it if it can in a couple of moves, stops at
+// the side nearest it, faces it, and shows a "?", a sparkle with a happy hop, or a "!".
 export function notice(pet, world, context, kind = 'look') {
   if (!pet.at || pet.kind === 'none') return pet;
   if (kind === 'look' && pet.clock - pet.curiousAt < CURIOUS_GAP) return pet;
@@ -228,33 +347,42 @@ export function notice(pet, world, context, kind = 'look') {
   const target = anyKey(world, context), from = keyOf(world, pet.at);
   if (!target || !from || keyOf(world, context)) return pet;
   const beside = world.keys.filter(k => Math.abs(k.row - target.row) <= 1 && Math.abs(k.column - target.column) <= 1);
-  const ways = beside.map(k => route(world, from, k, 2)).filter(Boolean).sort((a, b) => a.length - b.length);
-  // Ends at the side of its key nearest the one it is looking at.
-  const way = ways[0];
+  const way = beside.map(k => route(pet, world, from, k, 2)).filter(Boolean).sort((a, b) => a.length - b.length)[0];
   const last = way?.[way.length - 1];
-  const edgeX = last && (ox(target) > ox(last) ? ox(last) + KEY - PW - 4 : ox(target) < ox(last) ? ox(last) + 4 : home(last).X);
+  const edgeX = last && (ox(target) > ox(last) ? ox(last) + KEY - PW - INSET : ox(target) < ox(last) ? ox(last) + INSET : homeX(last));
   const look = kind === 'done'
     ? [{ type: 'face-toward', target: context }, { type: 'fx', name: 'sparkle', rise: true }, { type: 'hop' }, { type: 'pose', pose: 'happy', ms: 1300 }]
     : [{ type: 'face-toward', target: context }, { type: 'fx', name: kind === 'blocked' ? 'bang' : 'question', ms: 1600 }, { type: 'pose', pose: kind === 'blocked' ? 'alert' : 'sit', ms: 1600 }];
-  const moves = way ? (way.length > 1 ? travel(pet, way, edgeX) : (Math.abs(edgeX - pet.X) > 6 ? [{ type: 'walk', toX: edgeX, key: last.context }] : [])) : [];
-  interrupt(pet, [...moves, ...look]);
+  const moves = !way ? [] : way.length > 1 ? travel(pet, way, edgeX)
+    : [{ type: 'move', to: { x: edgeX, y: floorY(last) }, gait: GAIT[pet.kind] === 'run' ? 'walk' : GAIT[pet.kind] ?? 'walk', key: last.context }];
+  interrupt(pet, world, [...moves, ...look]);
   return pet;
 }
-
-// Older name kept for callers: a session finished or needs you, without knowing which key.
-export const react = (pet, kind) => {
-  if (!pet.at) return pet;
-  interrupt(pet, [{ type: 'fx', name: kind === 'done' ? 'sparkle' : 'bang', rise: kind === 'done', ms: 1500 }, { type: 'pose', pose: kind === 'done' ? 'happy' : 'alert', ms: 1500 }]);
-  return pet;
-};
 
 function pose(pet) {
   const a = pet.act;
   if (pet.mode === 'sleep') return Math.floor(pet.t / 1300) % 2 ? 'sleep2' : 'sleep1';
-  if (a?.type === 'walk') return `walk${1 + (Math.floor(pet.clock / STRIDE) % 4)}`;
-  if (a?.type === 'jump' || a?.type === 'hop') return a.pose ?? 'crouch';
-  if (a?.type === 'pose') return a.pose === 'sit' && pet.blink > 0 ? 'blink' : a.pose;
+  if (a?.type === 'move') {
+    const n = Math.floor(pet.clock / (FRAME_MS[a.gait] ?? 130));
+    if (a.gait === 'run') return n % 2 ? 'run2' : 'run1';
+    if (a.gait === 'jet') return n % 2 ? 'jet2' : 'jet1';
+    return `walk${1 + (n % 4)}`;
+  }
+  if (a?.type === 'jump') return a.pose ?? 'crouch';
+  if (a?.type === 'pose') {
+    if (a.pose === 'jet') return Math.floor(pet.clock / 90) % 2 ? 'jet2' : 'jet1';
+    return a.pose === 'sit' && pet.blink > 0 ? 'blink' : a.pose;
+  }
   return pet.blink > 0 ? 'blink' : 'sit';
+}
+
+// The sprite as drawn: turned so its feet face the wall or ceiling it is on.
+function sprite(pet) {
+  const p = pose(pet);
+  if (pet.orient === 'wallR') return rotateCCW(frame(pet.kind, p, !pet.up));
+  if (pet.orient === 'wallL') return rotateCW(frame(pet.kind, p, pet.up));
+  if (pet.orient === 'ceiling') return flipV(frame(pet.kind, p, pet.left));
+  return frame(pet.kind, p, pet.left);
 }
 
 // What `context` shows of the pet: { rows, x, y, fx } in that key's pixels, or null.
@@ -262,13 +390,15 @@ export function overlay(pet, world, context) {
   if (!pet.at || pet.kind === 'none') return null;
   const k = keyOf(world, context);
   if (!k) return null;
-  const x = Math.round(pet.X - ox(k)), y = Math.round(pet.Y - PH - oy(k));
-  const shows = x > -PW && x < KEY && y > -PH && y < KEY;
+  const { w, h } = size(pet.orient);
+  const bounce = pet.act?.type === 'move' && pet.act.gait === 'run' && Math.floor(pet.clock / 90) % 2 ? -3 : 0; // a gallop bobs
+  const x = Math.round(pet.x - ox(k)), y = Math.round(pet.y - oy(k) + bounce);
+  const shows = x > -w && x < KEY && y > -h && y < KEY;
   const fxs = pet.fx.map(f => {
     const p = f.age / f.life;
     const name = f.name === 'puff1' ? (p < 0.5 ? 'puff1' : 'puff2') : f.name;
     return { rows: effect(name), x: Math.round(f.X - ox(k)), y: Math.round(f.Y - oy(k) - (f.rise ? p * 18 : 0)), alpha: p > 0.7 ? (1 - p) / 0.3 : 1 };
   }).filter(f => f.x > -15 && f.x < KEY && f.y > -15 && f.y < KEY);
   if (!shows && !fxs.length) return null;
-  return { rows: shows ? frame(pet.kind, pose(pet), pet.left) : null, x, y, fx: fxs };
+  return { rows: shows ? sprite(pet) : null, x, y, fx: fxs };
 }
