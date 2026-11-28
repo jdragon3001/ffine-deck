@@ -7,6 +7,7 @@ import { visible, layout, mostUrgent, shownState, label, projectName } from './b
 import { logoFor } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
+import { createPet, step as petStep, press as petPress, react as petReact, overlay as petOverlay } from './pet-life.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
 import { newFace, startNew } from './launcher.mjs';
 
@@ -43,6 +44,11 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   let more = null;
   let slots = readSlots(); // session id -> the auto key it holds, so sessions never move
   let blink = false;
+  // The deck pet, living on the empty keys. Test decks have none unless their config asks for one.
+  const petKind = () => config.pet ?? (process.env.DECK_TEST === '1' ? 'none' : 'cat');
+  let pet = createPet(petKind());
+  let petWorld = { keys: [] };           // the empty keys, as the last paint laid them out
+  const lastState = new Map();           // session id -> state at the last refresh, for the pet's reactions
 
   // A pin set on the setup page beats the folder in the key's own settings panel.
   const pinned = k => expand(config.pins[k.context] ?? k.folder);
@@ -73,7 +79,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       } else {
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)), title: label(key.folder, config.nicknames) }), title: label(key.folder, config.nicknames) }
-          : { image: face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null }), title: '' });
+          : { image: face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
       }
     }
     return { ...result, faces };
@@ -112,6 +118,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   const drawn = new Map(); // what a face shows -> PNG data URL
   // `title` is the key's name: drawn into the image, in a colour that stands out from the key.
   function face({ logo, ...look }) {
+    if (look.pet) return keyImage(look); // a pet frame: drawn fresh, never cached
+    delete look.pet;
     const image = logo ? logoFor(logo[0], logo[1], config.logos) : null;
     const key = JSON.stringify([look, logo, image ? config.logos?.[logo[1]] ?? logo[0] : null]);
     if (!drawn.has(key)) {
@@ -125,7 +133,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
 
   function paint() {
     let faces, next;
-    ({ assigned, more, faces, slots: next } = facesFor(placedKeys()));
+    const all = placedKeys();
+    ({ assigned, more, faces, slots: next } = facesFor(all));
+    petWorld = { keys: all.filter(k => faces.get(k.context)?.empty).map(k => ({ context: k.context, row: k.row, column: k.column })) };
     if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
     for (const [context, { image, title }] of faces) {
       const last = painted.get(context);
@@ -146,7 +156,28 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       ids: (on.get(k.context) ?? []).map(x => x.id), launcher: launcherOf(k.context) })) };
   }
 
-  function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }
+  function refresh() {
+    sessions = loadSessions(); config = readConfig();
+    if (pet.kind !== petKind()) pet = createPet(petKind());
+    // The pet hops when a session finishes and looks up when one needs you.
+    for (const s of sessions) {
+      const was = lastState.get(s.id);
+      if (was && was !== s.state && (s.state === 'done' || s.state === 'blocked')) petReact(pet, s.state);
+      lastState.set(s.id, s.state);
+    }
+    paint();
+  }
+
+  // About ten times a second the pet moves on; empty keys repaint only when what they show changed.
+  let petAt = Date.now(), petSeen = '';
+  setInterval(() => {
+    const t = Date.now(), dt = Math.min(t - petAt, 500);
+    petAt = t;
+    if (pet.kind === 'none') return;
+    petStep(pet, dt, petWorld);
+    const seen = JSON.stringify(petWorld.keys.map(k => petOverlay(pet, petWorld, k.context)));
+    if (seen !== petSeen) { petSeen = seen; paint(); }
+  }, 100);
 
   fs.mkdirSync(SESSIONS_DIR, { recursive: true });
   let timer;
@@ -189,6 +220,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
       else if (top) { press(top.id); paint(); jumpTo(top); }
       else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
+      else if (petWorld.keys.some(k => k.context === context)) { petPress(pet, petWorld, context); paint(); } // the pet comes over, or is happy
     },
   };
 }

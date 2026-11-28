@@ -14,6 +14,16 @@ const LOOK = {
   more:    { bg: [23, 23, 27],  logo: 0 },
   new:     { bg: [23, 23, 27],  logo: 1 },
 };
+function drawPet(pet, x, y, paint) {
+  if (pet.rows) {
+    const sx = Math.floor((x - pet.x) / 4), sy = Math.floor((y - pet.y) / 4);
+    if (x >= pet.x && y >= pet.y && sy < pet.rows.length && sx < pet.rows[0].length) { const c = pet.rows[sy][sx]; if (c) paint(c, 1); }
+  }
+  for (const f of pet.fx ?? []) {
+    const sx = Math.floor((x - f.x) / 3), sy = Math.floor((y - f.y) / 3);
+    if (x >= f.x && y >= f.y && sy < f.rows.length && sx < f.rows[0].length) { const c = f.rows[sy][sx]; if (c) paint(c, f.alpha ?? 1); }
+  }
+}
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const WIPE_EDGE = [255, 59, 71];
 const LABEL_BASE = 136; // the bottom of the name's box, 8 px above the key's edge
@@ -44,8 +54,10 @@ export function labelColor({ state = 'empty', bg = null } = {}) {
 
 // `label` is the key's name drawn as an image (see text.mjs), placed along the bottom; `title` is that
 // name as text, stored hidden in the PNG beside `description`.
+// `pet` is what the deck pet shows on this key (see pet-life.mjs overlay): sprite rows drawn at 4x
+// with their top-left at (x, y), and effects at 3x that may fade.
 // `wipe` (0..1) clears the key from the bottom up while it is held to hide its session.
-export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', title = '', label = null, bg = null, wipe = 0 } = {}) {
+export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', title = '', label = null, bg = null, wipe = 0, pet = null } = {}) {
   const base = LOOK[state] ?? LOOK.empty;
   const look = bg && !['blocked', 'done'].includes(state) ? { ...base, bg: hexRgb(bg) } : base;
   const px = Buffer.alloc(SIZE * SIZE * 4);
@@ -77,6 +89,7 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
       if (look.border) blend(i, look.border, bg - inRoundRect(x, y, 6, 6, SIZE - 6, SIZE - 6, 15));
       if (look.dot) blend(i, look.dot, inCircle(x, y, 124, 20, 9) * (blink ? 0.3 : 1));
       if (cloud) blend(i, [255, 255, 255], inCloud(x, y) * 0.75);
+      if (pet) drawPet(pet, x, y, (rgb, a) => blend(i, rgb, a * bg));
       if (label) {
         const lx = x - Math.round((SIZE - label.width) / 2), ly = y - (LABEL_BASE - label.height);
         if (lx >= 0 && ly >= 0 && lx < label.width && ly < label.height) {

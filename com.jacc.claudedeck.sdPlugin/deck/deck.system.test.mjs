@@ -207,3 +207,16 @@ test('a Claude Code New key set to choose a repo opens the picker on Claude Code
     await deck.press('k1');
     await deck.until(() => deck.opened().includes('claude://code/new?source=desktop_action'), 'a new session in the Claude app');
   }));
+
+test('with a pet, it is drawn on one empty key, and pressing another empty key calls it over', () =>
+  withDeck({ autoKeys: 2, config: { pet: 'cat' } }, async deck => {
+    const hasPet = c => { const img = deck.images.get(c); if (!img) return false;
+      const im = decodePng(Buffer.from(img.split(',')[1], 'base64'));
+      for (let y = 70; y < 126; y += 2) for (let x = 0; x < 144; x += 2) { const [r, g, b] = im.at(x, y); if (r > 200 && g > 120 && b < 120) return true; } // orange fur
+      return false; };
+    await deck.until(() => hasPet('k0') !== hasPet('k1'), 'the cat on one of the two empty keys');
+    const other = hasPet('k0') ? 'k1' : 'k0';
+    await deck.press(other);
+    for (let i = 0; i < 100 && !hasPet(other); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(hasPet(other), 'it came over');
+  }));

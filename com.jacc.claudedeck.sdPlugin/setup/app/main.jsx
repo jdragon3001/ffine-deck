@@ -386,6 +386,15 @@ function App() {
               <option value="app">Codex app</option>
               <option value="terminal">VS Code terminal</option>
             </select></div>
+          <div className="row"><span className="grow"><span className="name">Deck pet</span>
+            <small>A little animal that wanders the empty keys. Press its key to say hi; press another empty key to call it over.</small></span>
+            <select id="pet" value={config.pet ?? 'cat'} onChange={e => save({ pet: e.target.value })}>
+              <option value="cat">Cat</option>
+              <option value="dog">Dog</option>
+              <option value="gecko">Gecko</option>
+              <option value="robot">Robot</option>
+              <option value="none">None</option>
+            </select></div>
           <div className="row"><span className="grow"><span className="name">Empty key colour</span>
             <small>Keys with no session. Click an empty key above to colour just that one.</small></span>
             <span className="inline" id="empty-color">
