@@ -33,3 +33,22 @@ test('a Claude Code session in the Claude app is found by its Claude Code id, el
   assert.equal(claudeAppSession('cli-2', '/code/z', dir), null, 'an archived session is not opened');
   assert.equal(claudeAppSession('cli-1', '/code/x', path.join(dir, 'missing')), null);
 });
+
+test('starting something new sends each app the link that was checked to work', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'launch-'));
+  const log = path.join(dir, 'opened.txt'), stub = path.join(dir, 'open.sh');
+  fs.writeFileSync(stub, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+  Object.assign(process.env, { DECK_OPENER: stub, DECK_CODE: stub, DECK_CHATGPT_APP: dir });
+  const { launch } = await import(`./jump.mjs?launch=${Date.now()}`); // a fresh copy that sees the stub
+  launch('codex', { repo: '/code/my app', codexOpen: 'app' });
+  launch('chatgpt-chat');
+  launch('claude-code', { repo: '/code/my app', claudeOpen: 'app' });
+  launch('claude-chat');
+  await new Promise(r => setTimeout(r, 400));
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').sort(), [
+    '-b com.openai.codex codex://threads/new?mode=chat',
+    '-b com.openai.codex codex://threads/new?mode=codex&path=%2Fcode%2Fmy%20app',
+    'claude://claude.ai/new',
+    'claude://code/new?folder=%2Fcode%2Fmy%20app&source=desktop_action',
+  ]);
+});

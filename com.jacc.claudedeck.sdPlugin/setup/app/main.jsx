@@ -178,7 +178,7 @@ const NEW_HELP = {
   'claude-code': 'A press starts Claude Code where "Claude Code opens in" says.',
   codex: 'A press starts Codex where "Codex opens in" says.',
   'claude-chat': 'A press opens a new chat in the Claude app.',
-  'chatgpt-chat': 'A press opens a new chat at chatgpt.com.',
+  'chatgpt-chat': 'A press opens a new chat in the ChatGPT app.',
 };
 
 // What a key does: show sessions, or start something new. The fifine "New" key can only start things.
@@ -361,7 +361,7 @@ function App() {
               <option value="app">Claude app</option>
             </select></div>
           <div className="row"><span className="grow"><span className="name">Codex opens in</span>
-            <small>The Codex app picks its own folder; a VS Code terminal starts in the repo you choose.</small></span>
+            <small>Where a new Codex session starts, in the repo you choose.</small></span>
             <select id="codex-open" value={config.codexOpen ?? 'app'} onChange={e => save({ codexOpen: e.target.value })}>
               <option value="app">Codex app</option>
               <option value="terminal">VS Code terminal</option>
@@ -458,8 +458,8 @@ function Picker() {
     fetch('/api/state').then(r => r.json()).then(j => setConfig(j.config));
   }, []);
   const opensIn = kind === 'claude-code' ? (config.claudeOpen ?? config.newMode ?? 'terminal') : kind === 'codex' ? (config.codexOpen ?? 'app') : null;
-  // Claude Code takes the repo everywhere (the Claude app asks once to trust it); the Codex app picks its own.
-  const wantsRepo = kind === 'claude-code' || (kind === 'codex' && opensIn === 'terminal');
+  // Claude Code and Codex take the repo wherever they open (the Claude app asks once to trust it).
+  const wantsRepo = kind === 'claude-code' || kind === 'codex';
   const shown = (repos ?? []).filter(r => r.toLowerCase().includes(filter.toLowerCase()));
   const choices = [null, ...shown];
   const start = async (repo = choices[pick] ?? null) => {

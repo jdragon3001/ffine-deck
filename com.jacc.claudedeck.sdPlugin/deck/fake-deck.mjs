@@ -53,7 +53,7 @@ export async function startDeck({ sessions = [], config, seen, autoKeys = 5, key
   const actionOf = new Map(layout.map(k => [k.context, k.action ?? SESSION]));
   const child = spawn(process.execPath, [INDEX, '-port', String(wss.address().port), '-pluginUUID', 'u',
     '-registerEvent', 'registerPlugin', '-info', '{}'],
-  { env: { ...process.env, HOME: home, DECK_TEST: '1', DECK_OPENER: opener, DECK_CODE: opener, DECK_CHROME: '/nonexistent/Chrome.app', DECK_CLOCK: clockFile, ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }) }, stdio: 'inherit' });
+  { env: { ...process.env, HOME: home, DECK_TEST: '1', DECK_OPENER: opener, DECK_CODE: opener, DECK_OSASCRIPT: opener, DECK_CHATGPT_APP: home, DECK_CHROME: '/nonexistent/Chrome.app', DECK_CLOCK: clockFile, ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }) }, stdio: 'inherit' });
 
   const send = (event, context) => [...wss.clients].forEach(ws =>
     ws.send(JSON.stringify({ event, action: actionOf.get(context) ?? SESSION, context, payload: {} })));

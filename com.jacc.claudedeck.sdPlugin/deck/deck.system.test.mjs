@@ -189,3 +189,12 @@ test('a key made a New key shows what it starts, takes no session, and starts it
     await deck.press('k2');
     await deck.until(() => deck.opened().some(l => /\/new$/.test(l)), 'the picker opened');
   }));
+
+test('a ChatGPT chat key brings the ChatGPT app forward and searches for the chat by its title', () =>
+  withDeck({ autoKeys: 1, config: { on: ['chatgpt:chat'], onAt: { 'chatgpt:chat': 1 } },
+    sessions: [record('cg-1', { tool: 'chatgpt', where: 'chat', title: 'Reading BC Odds', state: 'done', project: 'ChatGPT', jump: { url: 'https://chatgpt.com/c/1' } })] }, async deck => {
+    await deck.until(() => deck.texts('k0').some(t => t.includes('Reading BC')), 'the chat key');
+    await deck.press('k0');
+    await deck.until(() => deck.opened().some(l => l.includes('Reading BC Odds')), 'the search for its title');
+    assert.ok(deck.opened().includes('-b com.openai.codex'), 'the app brought forward');
+  }));
