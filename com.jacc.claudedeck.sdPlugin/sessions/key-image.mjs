@@ -7,7 +7,7 @@ import { encodePng } from './png.mjs';
 const SIZE = 144;
 const LOOK = {
   empty:   { bg: [14, 14, 17],  logo: 0 },
-  idle:    { bg: [23, 23, 27],  logo: 0.4 },
+  idle:    { bg: [23, 23, 27],  logo: 1 },          // like working, without the dot: no dimming
   working: { bg: [23, 23, 27],  logo: 1, dot: [47, 211, 107] },
   blocked: { bg: [58, 11, 16],  logo: 1, dot: [255, 59, 71], border: [255, 59, 71] },
   done:    { bg: [31, 157, 79], logo: 1 },
@@ -15,6 +15,12 @@ const LOOK = {
   new:     { bg: [23, 23, 27],  logo: 1 },
 };
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const SCRIM_TOP = 92;
+// Relative luminance (0 black .. 1 white) of an sRGB colour.
+const luminance = rgb => {
+  const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
 const LOGO = { x: 38, y: 16, size: 68 }; // above the title band along the bottom
 
 // Coverage (0..1) of pixel (x, y) by a rounded rectangle, with a 1px soft edge.
@@ -32,6 +38,7 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
   const base = LOOK[state] ?? LOOK.empty;
   const look = bg && !['blocked', 'done'].includes(state) ? { ...base, bg: hexRgb(bg) } : base;
   const px = Buffer.alloc(SIZE * SIZE * 4);
+  const scrim = luminance(look.bg) > 0.45;
   const blend = (i, [r, g, b], a) => {
     if (a <= 0) return;
     px[i] = px[i] * (1 - a) + r * a; px[i + 1] = px[i + 1] * (1 - a) + g * a; px[i + 2] = px[i + 2] * (1 - a) + b * a;
@@ -60,6 +67,8 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
       if (look.border) blend(i, look.border, bg - inRoundRect(x, y, 6, 6, SIZE - 6, SIZE - 6, 15));
       if (look.dot) blend(i, look.dot, inCircle(x, y, 124, 20, 9) * (blink ? 0.3 : 1));
       if (cloud) blend(i, [255, 255, 255], inCloud(x, y) * 0.75);
+      // The app draws the name in white along the bottom; on a light key a dark band keeps it readable.
+      if (scrim && y >= SCRIM_TOP) blend(i, [0, 0, 0], bg * 0.62 * ((y - SCRIM_TOP) / (SIZE - SCRIM_TOP)) ** 0.7);
     }
   }
   return 'data:image/png;base64,' + encodePng(SIZE, SIZE, px, description).toString('base64');

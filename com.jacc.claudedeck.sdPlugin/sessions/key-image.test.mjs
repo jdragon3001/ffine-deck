@@ -35,9 +35,10 @@ test('a needs-you key has a red border; a cloud key has a white cloud top-left',
   assert.notEqual(hex(cloud.at(25, 20)), hex(local.at(25, 20)));
 });
 
-test('an idle key dims its logo', () => {
+test('an idle key is not dimmed: its logo is as bright as on a working key, with no dot', () => {
   const idle = decodePng(png(keyImage({ state: 'idle', logo: red })));
-  assert.ok(idle.at(72, 50)[0] < 160);
+  assert.equal(hex(idle.at(72, 50)), '#ff0000');
+  assert.equal(hex(idle.at(124, 20)), hex(idle.at(72, 4)));
 });
 
 test('a chosen background colours idle and working keys; needs-you and done keep theirs', () => {
@@ -46,4 +47,10 @@ test('a chosen background colours idle and working keys; needs-you and done keep
   assert.equal(at('idle'), '#2244aa');
   assert.equal(at('done'), '#1f9d4f');
   assert.equal(at('blocked'), '#ff3b47');
+});
+
+test('a light key gets a dark band behind the name; a dark key does not', () => {
+  const band = bg => decodePng(png(keyImage({ state: 'working', logo: red, bg }))).at(72, 136)[0];
+  assert.ok(band('#ffffff') < 140, 'white key darkens under the name');
+  assert.equal(band('#17171b'), 0x17);
 });
