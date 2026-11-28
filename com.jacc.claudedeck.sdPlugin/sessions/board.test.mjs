@@ -139,3 +139,10 @@ test('chats show only once their source is on, only from then, and leave when pr
   assert.deepEqual(visible(list, on).map(x => x.id), ['new', 'read', 'busy'], 'a chat already read in the app keeps its key');
   assert.deepEqual(visible(list, { ...on, seen: { new: now } }).map(x => x.id), ['read', 'busy'], 'a pressed chat leaves at once');
 });
+
+test('a key set to leave on press stays when pressed while still answering, and leaves on a press once done', () => {
+  const opts = { now, seen: { c: now }, on: ['claude:chat'], onAt: { 'claude:chat': 0 } };
+  const chat = state => s('c', state, 0.1, { tool: 'claude', where: 'chat' });
+  assert.equal(visible([chat('working')], opts).length, 1, 'still answering: stays');
+  assert.equal(visible([chat('done')], opts).length, 0, 'done: the press removes it');
+});

@@ -29,7 +29,8 @@ function stays(s, rule, now, pressed) {
   if (quiet > QUIET_LIMIT) return false;
   if (rule.startsWith('idle-')) return quiet <= Number(rule.slice(5)) * 60e3;
   if (!pressed) return true;
-  if (rule === 'press') return pressed < s.updatedAt;
+  // Pressed while still answering (or waiting on you), it stays; a press once it is done removes it.
+  if (rule === 'press') return pressed < s.updatedAt || s.state === 'working' || s.state === 'blocked';
   return now - Math.max(pressed, s.updatedAt) <= PRESSED_LIMIT;
 }
 
