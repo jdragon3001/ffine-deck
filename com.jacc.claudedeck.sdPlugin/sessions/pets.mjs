@@ -497,7 +497,20 @@ FRAMES.dog.run2 = [
   '.....kwk..kwk...',
   '................',
 ];
-FRAMES.dog.leap = FRAMES.dog.run1;
+// A real leap tilts: rising, the front is up and the back legs trail; coming down, the front legs reach
+// for the ground and the back end is up. Both are the stretched gallop frame, tilted (each column moved
+// up or down by its distance from the middle, kept inside the 14 rows).
+function tiltRows(rows, k) {
+  const placed = [];
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') placed.push([x, y - Math.round((x - 7.5) * k), c]); }));
+  const top = Math.min(...placed.map(p => p[1])), bottom = Math.max(...placed.map(p => p[1]));
+  const shift = top < 0 ? -top : bottom > H - 1 ? H - 1 - bottom : 0;
+  const out = Array.from({ length: H }, () => Array(W).fill('.'));
+  for (const [x, y, c] of placed) if (y + shift >= 0 && y + shift < H) out[y + shift][x] = c;
+  return out.map(r => r.join(''));
+}
+FRAMES.dog.leapUp = tiltRows(FRAMES.dog.run1, 0.3);
+FRAMES.dog.leapDown = tiltRows(FRAMES.dog.run1, -0.3);
 FRAMES.dog.land = FRAMES.dog.run2;
 // The robot rolls on two round wheels whose hubs turn; on its jetpack the wheels tuck in and flames flicker.
 // Centred treads under the body (the head spans columns 5-14); rolling, the rollers alternate.

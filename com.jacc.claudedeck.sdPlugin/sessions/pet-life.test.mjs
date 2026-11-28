@@ -61,13 +61,13 @@ test('a cat\'s jump down a row is one smooth arc that rises first and lands with
   assert.ok(dust);
 });
 
-test('the dog leaps front legs first and comes down front paws first', () => {
+test('between rows the dog leaps: front up rising, front down coming in, then lands', () => {
   const rand = seeded(), world = { keys: [spot('top', 0, 1), spot('below', 1, 2)] }, pet = createPet('dog', rand);
   stand(pet, world, rand, 'top');
   press(pet, world, 'below');
   const order = [];
   untilSettled(pet, world, rand, () => { const p = pet.act?.pose; if (pet.act?.type === 'jump' && p && order.at(-1) !== p) order.push(p); });
-  assert.deepEqual(order.filter(p => p !== 'crouch'), ['leap', 'land']);
+  assert.deepEqual(order.filter(p => p !== 'crouch'), ['leapUp', 'leapDown', 'land'], 'rises front first, comes down front paws first, lands');
 });
 
 test('the gecko never jumps: it climbs the wall through the gap to the next row', () => {
@@ -188,4 +188,21 @@ test('left alone a while, the cat curls up for a nap and wakes again on its own'
   watch(pet, world, rand, 230e3, t => { if (pet.mode === 'sleep' && slept < 0) slept = t; if (slept >= 0 && woke < 0 && pet.mode !== 'sleep') woke = t; });
   assert.ok(slept > 45e3 && slept < 4 * 60e3, `it napped after ${Math.round(slept / 1000)} s of quiet`);
   assert.ok(woke > slept, 'and woke up by itself');
+});
+
+test('pressed along its row, the dog runs straight there, behind keys with sessions, and never jumps', () => {
+  const rand = seeded();
+  // a and c are empty; b between them has a session; the row below has an empty key it could jump through.
+  const world = { keys: [spot('a', 0, 0), spot('c', 0, 2), spot('d', 1, 1)], all: [spot('a', 0, 0), spot('b', 0, 1), spot('c', 0, 2), spot('d', 1, 1)] };
+  const pet = createPet('dog', rand);
+  stand(pet, world, rand, 'a');
+  press(pet, world, 'c');
+  let jumped = false, hidden = false;
+  untilSettled(pet, world, rand, () => {
+    if (pet.act?.type === 'jump') jumped = true;
+    if (pet.act?.gait === 'run' && !overlay(pet, world, 'a')?.rows && !overlay(pet, world, 'c')?.rows) hidden = true;
+  });
+  assert.ok(!jumped, 'no jumping');
+  assert.ok(hidden, 'out of sight behind the session key');
+  assert.equal(pet.at, 'c');
 });

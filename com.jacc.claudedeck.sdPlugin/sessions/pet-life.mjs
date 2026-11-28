@@ -280,7 +280,7 @@ function act(pet, a, dt, world) {
     // On the spot: a jump for the cat and dog, a push-up for the gecko, a short hover for the robot.
     if (pet.kind === 'gecko') Object.assign(a, { type: 'pose', pose: 'bob', ms: 500 });
     else if (pet.kind === 'robot') Object.assign(a, { type: 'pose', pose: 'jet', ms: 600 });
-    else Object.assign(a, { type: 'jump', to: { x: pet.x, y: pet.y }, style: pet.kind });
+    else Object.assign(a, { type: 'jump', to: { x: pet.x, y: pet.y }, style: pet.kind, inPlace: true });
   }
   if (a.type === 'move') {
     const dx = a.to.x - pet.x, dy = a.to.y - pet.y, dist = Math.hypot(dx, dy);
@@ -311,14 +311,16 @@ function act(pet, a, dt, world) {
     if (a.t < CROUCH) { a.pose = 'crouch'; return false; }
     const f = (a.t - CROUCH) / a.air;
     if (f < 1) {
-      // The dog reaches out front legs first and comes down front paws first; the cat tucks in.
-      a.pose = a.style === 'dog' ? (f < 0.7 ? 'leap' : 'land') : 'jump';
+      // The dog rises front first, tilts down front paws first after the top of the arc, and lands
+      // gathered; the cat tucks in.
+      const apex = Math.min(1, Math.max(0, -a.b / (2 * a.c)));
+      a.pose = a.inPlace ? 'happy' : a.style === 'dog' ? (f < apex ? 'leapUp' : f < 0.93 ? 'leapDown' : 'land') : 'jump';
       pet.x = a.from.x + (a.to.x - a.from.x) * f;
       pet.y = a.from.y + a.b * f + a.c * f * f;
       return false;
     }
     if (!a.landed) { a.landed = true; pet.x = a.to.x; pet.y = a.to.y; dust(pet); }
-    a.pose = a.style === 'dog' ? 'land' : 'crouch';
+    a.pose = a.inPlace ? 'happy' : a.style === 'dog' ? 'land' : 'crouch';
     return a.t >= CROUCH + a.air + LAND;
   }
   if (a.type === 'face') { pet.left = a.left; return true; }
@@ -385,7 +387,9 @@ export function press(pet, world, context) {
   const from = keyOf(world, pet.at) ?? target;
   const happy = [{ type: 'hop' }, { type: 'fx', name: 'heart', rise: true }, { type: 'pose', pose: 'happy', ms: 1300 }];
   if (from === target) { interrupt(pet, world, happy); return pet; }
-  const path = route(pet, world, from, target);
+  // Along the same row it goes straight there (passing behind keys with sessions, out of sight); else
+  // the shortest way over empty keys.
+  const path = from.row === target.row ? [from, target] : route(pet, world, from, target);
   if (path) { interrupt(pet, world, [...travel(pet, path), ...happy.slice(1)]); return pet; }
   puff(pet);
   standOn(pet, target);
@@ -405,7 +409,8 @@ export function notice(pet, world, context, kind = 'look') {
   const target = anyKey(world, context), from = keyOf(world, pet.at);
   if (!target || !from || keyOf(world, context)) return pet;
   const beside = world.keys.filter(k => Math.abs(k.row - target.row) <= 1 && Math.abs(k.column - target.column) <= 1);
-  const way = beside.map(k => route(pet, world, from, k, 2)).filter(Boolean).sort((a, b) => a.length - b.length)[0];
+  const way = beside.map(k => (k.row === from.row ? [from, k].filter((x, i, l) => i === 0 || x !== l[0]) : route(pet, world, from, k, 2)))
+    .filter(Boolean).sort((a, b) => a.length - b.length)[0];
   const last = way?.[way.length - 1];
   const edgeX = last && (ox(target) > ox(last) ? ox(last) + KEY - PW - INSET : ox(target) < ox(last) ? ox(last) + INSET : homeX(last));
   const look = kind === 'done'
