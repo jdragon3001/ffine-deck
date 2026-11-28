@@ -22,7 +22,7 @@ test('a gap far longer than the timer tick means the Mac slept', () => {
   assert.ok(WAKE_GAP <= 60e3);
 });
 
-test('chats are due again 5 s after a good run, not 30', async () => {
-  const { after: next, CHAT_INTERVAL } = await import('./schedule.mjs');
-  assert.equal(next({ fails: 0, nextAt: 0 }, 1000, true, CHAT_INTERVAL).nextAt, 6000);
+test('a chat source is due again 3 s after a run while a reply is being written', async () => {
+  const { after: next, CHAT_BUSY_INTERVAL } = await import('./schedule.mjs');
+  assert.equal(next({ fails: 0, nextAt: 0 }, 1000, true, CHAT_BUSY_INTERVAL).nextAt, 4000);
 });

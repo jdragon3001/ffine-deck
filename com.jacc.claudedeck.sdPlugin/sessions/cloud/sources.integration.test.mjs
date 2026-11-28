@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readSessions } from '../store.mjs';
 // Each test here spawns a stand-in codex process or opens a local socket, so it runs over the 5 ms integration line.
-import { startState, step, pollOnce } from './sources.mjs';
+import { startState, step, pollOnce, startSources } from './sources.mjs';
 
 const fixture = name => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const NOW = Date.parse('2026-11-25T12:00:00Z');
@@ -229,4 +229,19 @@ test('a test deck never reaches the real keychain or the real ChatGPT sign-in', 
     assert.equal(st['claude-chat'].reason, 'keychain');
     assert.equal(st['chatgpt-chat'].reason, 'not-signed-in');
   } finally { delete process.env.DECK_TEST; }
+});
+
+test('a write in the chat app\'s storage makes the deck read the chat list at once, not on the next minute', async () => {
+  const dir = tmp(), app = tmp(), seen = [];
+  const { server, base } = await fakeChats(() => ({ body: [] }), seen);
+  const reads = () => seen.filter(r => r.url.includes('chat_conversations')).length;
+  const timer = startSources({ dir, readOn: () => ['claude:chat'], claudeAiBase: base, codexBin: '/usr/bin/false',
+    readClaudeCookies: async () => ({ sessionKey: 'k', lastActiveOrg: 'o' }), watch: { 'claude-chat': [app] } });
+  try {
+    const wait = async (n, what) => { for (let i = 0; i < 100 && reads() < n; i++) await new Promise(r => setTimeout(r, 30)); assert.ok(reads() >= n, what); };
+    await wait(1, 'the first read at start');
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(app, '000001.log'), 'chat changed');
+    await wait(2, 'a second read right after the app wrote');
+  } finally { clearInterval(timer); server.close(); }
 });

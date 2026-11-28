@@ -23,7 +23,7 @@ import { DECK_DIR, readConfig, readSessions, readSourceStatus, writeSession, wri
 import { validate } from '../record.mjs';
 import { QUIET_LIMIT } from '../board.mjs';
 import { claudeRecord, codexRecord, claudeChatRecord, chatgptRecord } from './map.mjs';
-import { after, isWake, CHAT_INTERVAL } from './schedule.mjs';
+import { after, isWake, CHAT_INTERVAL, CHAT_BUSY_INTERVAL } from './schedule.mjs';
 
 const run = promisify(execFile);
 const CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
@@ -92,6 +92,7 @@ const PAGES = { 'codex-cloud': codexPage, 'claude-cloud': claudePage, 'claude-ch
 const CHAT_SOURCE = { 'claude-chat': 'claude:chat', 'chatgpt-chat': 'chatgpt:chat' };
 const CLAUDE_COOKIES = path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'Cookies');
 const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const busy = {};       // source -> whether its last read found a reply being written
 let cookieKey = null;   // AES key for the Claude app's cookies: in memory only
 let keyRefusedAt = -1;  // the switch's onAt when the keychain was refused: no new dialog until it is turned on again
 
@@ -182,6 +183,7 @@ export async function pollOnce(name, o = {}) {
   const now = o.now ?? Date.now();
   try {
     const { kept, seen } = await recent(PAGES[name], { ...o, dir }, now);
+    busy[name] = kept.some(r => r.state === 'working');
     for (const r of kept) writeSession(r, path.join(dir, 'sessions'));
     writeSourceStatus(name, { state: 'connected', reason: undefined, at: now, seen, kept: kept.length }, dir);
     return true;
@@ -205,20 +207,36 @@ export async function step(st, now, o = {}) {
   const on = o.readOn ? o.readOn() : o.dir ? [] : readConfig().on ?? [];
   await Promise.all(Object.entries(st.p).filter(([name, p]) => (!CHAT_SOURCE[name] || on.includes(CHAT_SOURCE[name]))
     && (woke || now >= p.nextAt)).map(async ([name, p]) => {
-    st.p[name] = after(p, now, await pollOnce(name, { ...o, now }), CHAT_SOURCE[name] ? CHAT_INTERVAL : undefined);
+    const ok = await pollOnce(name, { ...o, now });
+    st.p[name] = after(p, now, ok, CHAT_SOURCE[name] ? (busy[name] ? CHAT_BUSY_INTERVAL : CHAT_INTERVAL) : undefined);
   }));
 }
 
+// Where each chat app writes as you use it: a write there makes that source due at once, so a chat
+// on this Mac shows within about a second without reading the list on a timer.
+const APP_STORAGE = {
+  'claude-chat': ['Local Storage', 'Session Storage', 'IndexedDB'].map(d => path.join(os.homedir(), 'Library', 'Application Support', 'Claude', d)),
+  'chatgpt-chat': [path.join(os.homedir(), 'Library', 'Application Support', 'Codex')],
+};
+
 export function startSources(o = {}) {
   const st = startState(Date.now());
-  let busy = false;
+  let running = false, again = false;
   const tick = async () => {
-    if (busy) return;
-    busy = true;
-    try { await step(st, Date.now(), o); } catch {} finally { busy = false; }
+    if (running) { again = true; return; }
+    running = true;
+    try { await step(st, Date.now(), o); } catch {} finally { running = false; }
+    if (again) { again = false; tick(); }
   };
+  let soon = null;
+  const poke = name => { st.p[name].nextAt = 0; clearTimeout(soon); soon = setTimeout(tick, 800); };
+  for (const [name, dirs] of Object.entries(o.watch ?? APP_STORAGE)) {
+    for (const dir of dirs) {
+      try { fs.watch(dir, { recursive: true }, () => poke(name)).unref(); } catch {} // an app not installed: nothing to watch
+    }
+  }
   tick();
-  return setInterval(tick, 2.5e3); // chats are due every 5 s; the rest wait their own interval
+  return setInterval(tick, 1e3); // each source waits its own interval; this only notices when one is due
 }
 
 // One-time setup and checks: `node sources.mjs claude` (asks for keychain access) or `node sources.mjs codex`.

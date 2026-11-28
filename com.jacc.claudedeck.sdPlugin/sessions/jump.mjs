@@ -35,8 +35,9 @@ const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term 
 export function jumpTo(session) {
   const host = session.jump;
   if (session.tool === 'chatgpt') {
-    // The ChatGPT app opens chatgpt.com links itself when they are handed to it.
-    if (fs.existsSync(CHATGPT_APP)) open('-b', CODEX_APP, host.url); else open(host.url);
+    // In the ChatGPT app a chat is the thread chatgpt:<conversation id>; without the app, the web page.
+    const id = /\/c\/([\w-]+)$/.exec(host.url)?.[1];
+    if (id && fs.existsSync(CHATGPT_APP)) open('-b', CODEX_APP, `codex://threads/chatgpt:${id}`); else open(host.url);
   } else if (session.where !== 'local') {
     open(cloudLink(host.url));
   } else if (inVSCodeFamily(host)) {
