@@ -54,7 +54,7 @@ const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const LEAVE_RULES = ['press', 'press-15', 'press-1h', 'clear'];
 export const NEW_KINDS = ['ask', 'claude-code', 'codex', 'claude-chat', 'chatgpt-chat'];
-const CONFIG_FIELDS = { pet: v => ['cat', 'dog', 'gecko', 'robot', 'none'].includes(v), launchPick: v => isMap(v, true) && Object.values(v).every(x => x === true),
+const CONFIG_FIELDS = { pet: v => ['cat', 'dog', 'gecko', 'robot', 'seal', 'none'].includes(v), launchPick: v => isMap(v, true) && Object.values(v).every(x => x === true),
   launchOpen: v => isMap(v) && Object.values(v).every(x => ['terminal', 'tab', 'app'].includes(x)), launchers: v => isMap(v) && Object.values(v).every(k => NEW_KINDS.includes(k)),
   claudeOpen: v => ['terminal', 'tab', 'app'].includes(v), codexOpen: v => ['app', 'terminal'].includes(v), on: isList, onAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), leave: v => isMap(v) && Object.values(v).every(r => LEAVE_RULES.includes(r)), names: isMap, emptyColor: v => v === null || isColor(v), emptyColors: v => isMap(v) && Object.values(v).every(isColor), headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 

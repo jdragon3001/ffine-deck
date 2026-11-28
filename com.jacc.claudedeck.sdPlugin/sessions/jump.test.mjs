@@ -44,8 +44,10 @@ test('starting something new sends each app the link that was checked to work', 
   launch('chatgpt-chat');
   launch('claude-code', { repo: '/code/my app', claudeOpen: 'app' });
   launch('claude-chat');
-  await new Promise(r => setTimeout(r, 400));
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').sort(), [
+  // Each link goes through a separate stand-in process; wait for all four to write (slow on a busy machine).
+  const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
+  for (let i = 0; i < 100 && lines().length < 4; i++) await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(lines().sort(), [
     '-b com.openai.codex codex://threads/new?mode=chat',
     '-b com.openai.codex codex://threads/new?mode=codex&path=%2Fcode%2Fmy%20app',
     'claude://claude.ai/new',

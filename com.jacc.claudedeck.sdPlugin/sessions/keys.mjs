@@ -8,6 +8,8 @@ import { visible, layout, mostUrgent, shownState, label, projectName } from './b
 import { logoFor } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
+import { layoutSea, createSeal, stepSea, pressSea, noticeSea, signature as seaSignature, renderSeaKey } from './sea.mjs';
+import { encodePng } from './png.mjs';
 import { createPet, step as petStep, press as petPress, notice as petNotice, overlay as petOverlay } from './pet-life.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
 import { newFace, startNew } from './launcher.mjs';
@@ -47,7 +49,18 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   let blink = false;
   // The deck pet, living on the empty keys. Test decks have none unless their config asks for one.
   const petKind = () => config.pet ?? (process.env.DECK_TEST === '1' ? 'none' : 'cat');
-  let pet = createPet(petKind());
+  // Seal mode turns the empty keys into an aquarium (sea.mjs); the other pets live in pet-life.mjs.
+  const seaMode = () => petKind() === 'seal';
+  let sea = null, seal = null, seaLast = '';
+  const seaFaces = new Map(); // context -> { sig, image }
+  function seaFace(context) {
+    const sig = seaSignature(sea, seal, context), hit = seaFaces.get(context);
+    if (hit?.sig === sig) return hit.image;
+    const image = 'data:image/png;base64,' + encodePng(144, 144, renderSeaKey(sea, seal, context)).toString('base64');
+    seaFaces.set(context, { sig, image });
+    return image;
+  }
+  let pet = createPet(seaMode() ? 'none' : petKind());
   let petWorld = { keys: [] };           // the empty keys, as the last paint laid them out
   const lastState = new Map();           // session id -> state at the last refresh, for the pet's reactions
 
@@ -80,7 +93,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       } else {
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)), title: label(key.folder, config.nicknames) }), title: label(key.folder, config.nicknames) }
-          : { image: face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
+          : { image: sea && seaMode() && sea.keys.some(k => k.context === key.context) ? seaFace(key.context)
+              : face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
       }
     }
     return { ...result, faces };
@@ -138,6 +152,12 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     ({ assigned, more, faces, slots: next } = facesFor(all));
     const spot = k => ({ context: k.context, row: k.row, column: k.column });
     petWorld = { keys: all.filter(k => faces.get(k.context)?.empty).map(spot), all: all.map(spot) };
+    // The aquarium follows the empty keys: laid out again whenever they change (the seal swims on).
+    if (seaMode()) {
+      const id = petWorld.keys.map(k => k.context).sort().join('|');
+      if (!sea || sea.id !== id) { sea = layoutSea(petWorld.keys); seaFaces.clear(); seaLast = ''; } // the ticker repaints with it
+      seal ??= createSeal();
+    } else if (sea) { sea = null; seal = null; seaFaces.clear(); }
     if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
     for (const [context, { image, title }] of faces) {
       const last = painted.get(context);
@@ -176,14 +196,15 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   function refresh() {
     sessions = loadSessions(); config = readConfig();
     lookedAt();
-    if (pet.kind !== petKind()) pet = createPet(petKind());
+    if (pet.kind !== (seaMode() ? 'none' : petKind())) pet = createPet(seaMode() ? 'none' : petKind());
     paint();
     // The pet goes to look at a key whose session just arrived, finished or needs you.
     const keyFor = id => [...assigned].find(([, list]) => list.some(x => x.id === id))?.[0];
     for (const s of sessions) {
       const was = lastState.get(s.id), at = keyFor(s.id);
-      if (at && !was && lastState.size) petNotice(pet, petWorld, at, 'look');
-      else if (at && was !== s.state && (s.state === 'done' || s.state === 'blocked')) petNotice(pet, petWorld, at, s.state);
+      const kind = at && !was && lastState.size ? 'look' : at && was !== s.state && (s.state === 'done' || s.state === 'blocked') ? s.state : null;
+      if (kind && seaMode()) noticeSea(sea, seal, petWorld.all, at, kind);
+      else if (kind) petNotice(pet, petWorld, at, kind);
       lastState.set(s.id, s.state);
     }
   }
@@ -191,7 +212,16 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   // Twenty times a second the pet moves on; empty keys repaint only when what they show changed.
   let petAt = Date.now(), petSeen = '';
   setInterval(() => {
-    const t = Date.now(), dt = Math.min(t - petAt, 500);
+    const t = Date.now();
+    if (seaMode()) { // the aquarium, at about 15 frames a second
+      if (!sea || t - petAt < 66) return;
+      stepSea(sea, seal, Math.min(t - petAt, 500));
+      petAt = t;
+      const now = petWorld.keys.map(k => seaSignature(sea, seal, k.context)).join('#');
+      if (now !== seaLast) { seaLast = now; paint(); }
+      return;
+    }
+    const dt = Math.min(t - petAt, 500);
     petAt = t;
     if (pet.kind === 'none') return;
     petStep(pet, dt, petWorld);
@@ -238,9 +268,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
-      else if (top) { press(top.id); paint(); jumpTo(top); petNotice(pet, petWorld, context, 'look'); } // the pet wonders what you pressed
+      else if (top) { press(top.id); paint(); jumpTo(top); if (seaMode()) noticeSea(sea, seal, petWorld.all, context, 'look'); else petNotice(pet, petWorld, context, 'look'); } // the pet wonders what you pressed
       else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
-      else if (petWorld.keys.some(k => k.context === context)) { petPress(pet, petWorld, context); paint(); } // the pet comes over, or is happy
+      else if (petWorld.keys.some(k => k.context === context)) { if (seaMode()) pressSea(sea, seal, context); else petPress(pet, petWorld, context); paint(); } // the pet comes over, or is happy
     },
   };
 }

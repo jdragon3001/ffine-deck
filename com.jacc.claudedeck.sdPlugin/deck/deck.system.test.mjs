@@ -234,3 +234,11 @@ test('a finished session you are looking at in VS Code is not green: it counts a
     await deck.until(() => !green('AAA'), 'the one in front of you is seen');
     assert.ok(green('BBB'), 'the other is still green');
   }));
+
+test('with the seal, empty keys become water and session keys stay as they are', () =>
+  withDeck({ autoKeys: 3, sessions: [record('a', { title: 'AAA', state: 'working' })], config: { pet: 'seal' } }, async deck => {
+    const blue = c => { const img = deck.images.get(c); if (!img) return false;
+      const [r, g, b] = decodePng(Buffer.from(img.split(',')[1], 'base64')).at(72, 20); return b > 200 && b > r + 30; };
+    await deck.until(() => blue('k1') && blue('k2'), 'water on the empty keys');
+    assert.ok(deck.texts('k0').includes('AAA') && !blue('k0'), 'the session key is untouched');
+  }));

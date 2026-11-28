@@ -407,6 +407,7 @@ function App() {
               <option value="dog">Dog</option>
               <option value="gecko">Gecko</option>
               <option value="robot">Robot</option>
+              <option value="seal">Seal (aquarium)</option>
               <option value="none">None</option>
             </select></div>
           <div className="row"><span className="grow"><span className="name">Empty key colour</span>
