@@ -153,7 +153,9 @@
       ], 'No session keys on the deck.');
 
       fill('sources', SOURCES.map(([tool, where, name]) => checkRow(name, `${tool}:${where}`, !config.off.includes(`${tool}:${where}`),
-        on => save({ off: toggled(config.off, `${tool}:${where}`, !on) }))), '');
+        on => save({ off: toggled(config.off, `${tool}:${where}`, !on) }))).concat(
+        checkRow('Headless Claude sessions', 'started by a script or harness with claude -p, with no window', Boolean(config.headless),
+          on => save({ headless: on }))), '');
 
       const devices = [...new Set([...sessions.map(s => s.device), ...config.hiddenDevices])].sort();
       fill('devices', devices.map(d => checkRow(d, 'show its sessions', !config.hiddenDevices.includes(d),

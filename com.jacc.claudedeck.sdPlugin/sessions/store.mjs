@@ -39,11 +39,12 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 // config.json: what the person set on the setup page or by long-press. Every field is optional.
 //   hidden: [session ids]            hiddenDevices: [device names]    off: ["tool:where"] sources turned off
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
+//   headless: true also shows sessions started with `claude -p` or the Agent SDK (hidden by default)
 //   keyColor: "#rrggbb" every key's background   colors: { repoName: "#rrggbb" } a repo's own, beating keyColor
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-const CONFIG_FIELDS = { keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
+const CONFIG_FIELDS = { headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};

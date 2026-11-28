@@ -20,6 +20,13 @@ test('a pressed session leaves 1 hour after the press or its last activity, whic
   assert.deepEqual(visible([s('d', 'done', 0.5)], { now, seen: { d: now - 2 * HOUR } }).map(x => x.id), ['d']);
 });
 
+test('headless sessions (claude -p, the Agent SDK) are hidden unless turned on; terminals and apps show', () => {
+  const via = (id, entrypoint) => s(id, 'working', 0, { jump: { entrypoint } });
+  const list = [via('p', 'sdk-cli'), via('ts', 'sdk-ts'), via('term', 'cli'), via('app', 'claude-desktop'), via('ext', 'claude-vscode'), s('cloud', 'working')];
+  assert.deepEqual(visible(list, { now }).map(x => x.id), ['term', 'app', 'ext', 'cloud']);
+  assert.equal(visible(list, { now, headless: true }).length, 6);
+});
+
 test('hidden ids never show', () => {
   assert.deepEqual(visible([s('a', 'idle'), s('b', 'idle')], { now, hidden: ['a'] }).map(x => x.id), ['b']);
 });

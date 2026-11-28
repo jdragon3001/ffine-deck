@@ -19,13 +19,18 @@ const byUrgency = seen => (a, b) =>
 export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(seen))[0] ?? null;
 
 // The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
-// (off holds "tool:where", e.g. "codex:cloud"), not too quiet. `seen` maps session id -> time its key was last pressed.
-export function visible(sessions, { now, seen = {}, hidden = [], hiddenDevices = [], off = [] }) {
+// (off holds "tool:where", e.g. "codex:cloud"), not too quiet, and not headless unless `headless` is on.
+// `seen` maps session id -> time its key was last pressed.
+export function visible(sessions, { now, seen = {}, hidden = [], hiddenDevices = [], off = [], headless = false }) {
   return sessions.filter(s => {
     const quiet = now - s.updatedAt;
-    return !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
+    return (headless || !isHeadless(s)) && !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
   });
 }
+
+// Started with `claude -p` or through the Agent SDK (a script or harness runs it, with no window to jump to):
+// Claude Code sets its entrypoint to sdk-cli, sdk-ts or sdk-py. Terminals say cli; the apps name themselves.
+export const isHeadless = s => /^sdk-/.test(s.jump?.entrypoint ?? '');
 
 // A worktree the harness made inside a repo (repo/.claude/worktrees/<step>) counts as that repo.
 export const repoRoot = project => project.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '');
