@@ -1,4 +1,5 @@
 // Each test starts the real plugin process against the fake deck, so each takes a few hundred ms.
+import { decodePng } from '../sessions/png.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -120,3 +121,27 @@ test('pressing a cloud key opens its link; pressing a VS Code key writes focus.j
     await deck.until(() => fs.existsSync(path.join(deck.deckDir, 'focus.json')), 'focus.json');
     assert.equal(JSON.parse(fs.readFileSync(path.join(deck.deckDir, 'focus.json'), 'utf8')).id, 'vs');
   }));
+
+test('a press is saved, and after a restart a pressed done key is no longer green', async () => {
+  const green = (deck, title) => {
+    const c = [...deck.images.keys()].find(k => deck.texts(k).some(t => t.includes(title)));
+    const img = decodePng(Buffer.from(deck.images.get(c).split(',')[1], 'base64'));
+    return img.at(72, 4).slice(0, 3).join() === '31,157,79';
+  };
+  const done = () => [record('a', { title: 'AAA', state: 'done', updatedAt: Date.now() - 10 * MIN }),
+    record('b', { title: 'BBB', state: 'done', updatedAt: Date.now() - 10 * MIN })];
+  let saved;
+  await withDeck({ autoKeys: 2, sessions: done() }, async deck => {
+    await deck.until(() => shows(deck, 'AAA') && green(deck, 'AAA'), 'AAA green');
+    const key = [...deck.images.keys()].find(k => deck.texts(k).some(t => t.includes('AAA')));
+    await deck.press(key);
+    await deck.until(() => fs.existsSync(path.join(deck.deckDir, 'seen.json')), 'the press to be saved');
+    saved = JSON.parse(fs.readFileSync(path.join(deck.deckDir, 'seen.json'), 'utf8'));
+    assert.deepEqual(Object.keys(saved), ['a']);
+  });
+  await withDeck({ autoKeys: 2, sessions: done(), seen: saved }, async deck => {
+    await deck.until(() => shows(deck, 'AAA') && shows(deck, 'BBB'), 'first paint');
+    assert.ok(!green(deck, 'AAA'), 'the pressed session stays pressed');
+    assert.ok(green(deck, 'BBB'), 'the unpressed one is still green');
+  });
+});

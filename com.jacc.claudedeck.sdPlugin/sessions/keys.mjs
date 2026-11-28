@@ -1,7 +1,7 @@
 // The "Claude session" key: reads the session records and paints each key from the board rules.
 import os from 'node:os';
 import fs from 'node:fs';
-import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots } from './store.mjs';
+import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
 import { visible, layout, mostUrgent, shownState, label, projectName } from './board.mjs';
 import { logoFor } from './logos.mjs';
 import { keyImage } from './key-image.mjs';
@@ -30,7 +30,7 @@ const expand = folder => folder.trim().replace(/^~(?=\/|$)/, os.homedir());
 // `setupUrl` is where the "+N more" key sends the person.
 export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) {
   const keys = new Map();    // context -> { context, folder, row, column }
-  const seen = {};           // session id -> time its key was last pressed
+  const seen = readSeen();   // session id -> time its key was last pressed, saved across restarts
   const painted = new Map(); // context -> last image sent, to skip repaints
   const downAt = new Map();  // context -> time its key went down
   let sessions = [];
@@ -66,6 +66,13 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       }
     }
     return { ...result, faces };
+  }
+
+  // Presses older than two days can no longer matter: every session they could affect has left.
+  function press(id) {
+    seen[id] = now();
+    for (const [k, t] of Object.entries(seen)) if (now() - t > 48 * 3600e3) delete seen[k];
+    try { writeSeen(seen); } catch {}
   }
 
   const colorOf = repo => config.colors?.[repo] ?? config.keyColor ?? null;
@@ -138,7 +145,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
-      else if (top) { seen[top.id] = now(); paint(); jumpTo(top); }
+      else if (top) { press(top.id); paint(); jumpTo(top); }
       else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
     },
   };

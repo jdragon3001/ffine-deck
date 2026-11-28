@@ -68,6 +68,9 @@ export function hideSession(id) {
 // slots.json: { "<session id>": "<key context>" }, which auto key each session holds, kept across restarts.
 export const readSlots = () => readJson(path.join(DECK_DIR, 'slots.json')) ?? {};
 export const writeSlots = slots => writeJson(path.join(DECK_DIR, 'slots.json'), slots);
+// session id -> when its key was last pressed, kept across restarts so a pressed done key stays pressed.
+export const readSeen = () => readJson(path.join(DECK_DIR, 'seen.json')) ?? {};
+export const writeSeen = seen => writeJson(path.join(DECK_DIR, 'seen.json'), seen);
 
 export const readSourceStatus = (dir = DECK_DIR) => readJson(path.join(dir, 'sources.json')) ?? {};
 

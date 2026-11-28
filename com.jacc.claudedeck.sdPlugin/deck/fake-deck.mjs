@@ -16,14 +16,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // `sessions` are record objects, `config` goes to config.json, `autoKeys` is how many keys
 // without a folder to put on the deck; `keys` entries may name another `action`;
-// `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
-export async function startDeck({ sessions = [], config, autoKeys = 5, keys, defaultPort = false } = {}) {
+// `seen` is the saved presses (seen.json); `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
+export async function startDeck({ sessions = [], config, seen, autoKeys = 5, keys, defaultPort = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-deck-'));
   const deckDir = path.join(home, '.claude', 'deck');
   fs.mkdirSync(path.join(deckDir, 'sessions'), { recursive: true });
   const put = s => fs.writeFileSync(path.join(deckDir, 'sessions', `${s.id}.json`), JSON.stringify(s));
   sessions.forEach(put);
   if (config) fs.writeFileSync(path.join(deckDir, 'config.json'), JSON.stringify(config));
+  if (seen) fs.writeFileSync(path.join(deckDir, 'seen.json'), JSON.stringify(seen));
   const clockFile = path.join(home, 'clock');
   fs.writeFileSync(clockFile, String(Date.now()));
   const opened = path.join(home, 'opened.txt');
