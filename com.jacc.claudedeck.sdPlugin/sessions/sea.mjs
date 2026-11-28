@@ -51,7 +51,7 @@ export function layoutSea(keys) {
     if (keys.some(o => o.column === k.column && o.row === k.row + 1)) continue;
     const r = seeded(k.context);
     const rocks = Array.from({ length: Math.floor(r() * 2.6) }, () => ({ x: ox(k) + between(r, 18, KEY - 18), rx: between(r, 7, 14), ry: between(r, 5, 9) }));
-    const kelp = Array.from({ length: 1 + Math.floor(r() * 2.2) }, () => ({ x: ox(k) + between(r, 14, KEY - 14), h: between(r, 42, 88), phase: r() * 6.28, w: between(r, 2.6, 3.6) }));
+    const kelp = Array.from({ length: 1 + Math.floor(r() * 2.2) }, () => ({ x: ox(k) + between(r, 16, KEY - 16), h: between(r, 50, 100), phase: r() * 6.28, w: between(r, 2.6, 3.4) }));
     sea.floor.set(k.context, { rocks, kelp });
   }
   return sea;
@@ -126,9 +126,10 @@ function choose(sea, seal, rand) {
   const floors = sea.keys.filter(k => sea.floor.has(k.context));
   const topRow = sea.keys.filter(k => k.row * PITCH === sea.top);
   const r = rand();
-  if (r < 0.40) plan(seal, [{ go: spotIn(pick(rand, sea.keys), rand), speed: between(rand, 34, 50) }]);
-  else if (r < 0.52) plan(seal, [{ trick: 'roll', ms: 950 }]);
-  else if (r < 0.62) plan(seal, [{ trick: 'loop', ms: 1500 }]);
+  if (r < 0.32) plan(seal, [{ go: spotIn(pick(rand, sea.keys), rand), speed: between(rand, 36, 56) }]);
+  else if (r < 0.42) plan(seal, [{ trick: 'roll', ms: 950 }]);
+  else if (r < 0.56) plan(seal, [{ trick: 'loop', ms: 1300 }]);
+  else if (r < 0.62) plan(seal, [{ trick: 'spiral', ms: 1500 }]);
   else if (r < 0.70 && floors.length) { // a dive to the seabed, then glide back up
     const k = pick(rand, floors);
     plan(seal, [{ go: restSpot(sea, k, rand), speed: 95 }, { go: spotIn(k, rand), speed: 40 }]);
@@ -148,7 +149,10 @@ function choose(sea, seal, rand) {
 function swim(seal, to, speed, dt) {
   const dx = to.x - seal.x, dy = to.y - seal.y, d = Math.hypot(dx, dy);
   const want = Math.min(speed, d * 1.6 + 6);
-  const dvx = d > 0 ? dx / d * want : 0, dvy = d > 0 ? dy / d * want : 0;
+  // Far off it weaves in gentle S-curves rather than a straight line; close in it heads straight there.
+  const weave = Math.sin(seal.t / 650) * 0.45 * smooth(25, 90, d);
+  const ux = d > 0 ? dx / d : 0, uy = d > 0 ? dy / d : 0;
+  const dvx = (ux * Math.cos(weave) - uy * Math.sin(weave)) * want, dvy = (ux * Math.sin(weave) + uy * Math.cos(weave)) * want;
   const k = Math.min(1, dt / 1000 * 2.6);
   seal.vx += (dvx - seal.vx) * k; seal.vy += (dvy - seal.vy) * k;
   seal.x += seal.vx * dt / 1000; seal.y += seal.vy * dt / 1000;
@@ -197,13 +201,21 @@ function stepSeal(sea, seal, dt, rand) {
     seal.roll += (Math.PI - seal.roll) * Math.min(1, dt / 900);
     if (seal.t % 2400 < dt) say(seal, 'z', 2200);
   } else if (seal.mode === 'plan') {
-    if (!seal.step) { seal.step = seal.plan.shift() ?? null; seal.stepT = 0; if (seal.step?.trick === 'loop') seal.loopFrom = { x: seal.x, y: seal.y, dir: Math.sign(seal.turn) || 1 }; }
+    if (!seal.step) { seal.step = seal.plan.shift() ?? null; seal.stepT = 0; if (seal.step?.trick === 'loop' || seal.step?.trick === 'spiral') seal.loopFrom = { x: seal.x, y: seal.y, dir: Math.sign(seal.turn) || 1 }; }
     const s = seal.step;
     if (!s) { seal.mode = 'cruise'; seal.next = between(rand, 2500, 6000); }
     else {
       seal.stepT += dt;
       let done = false;
-      if (s.go) done = swim(seal, s.go, s.speed, dt);
+      if (s.go) {
+        done = swim(seal, s.go, s.speed, dt);
+        // Now and then a little loop-de-loop on the way, then on it goes.
+        if (!done && s.speed < 90 && Math.hypot(s.go.x - seal.x, s.go.y - seal.y) > 70 && rand() < dt / 9000 && seal.y - sea.top > 70) {
+          seal.plan.unshift({ trick: 'loop', ms: 1100, small: true }, s);
+          seal.step = null;
+          return;
+        }
+      }
       else if (s.chase) {
         const b = s.chase;
         done = swim(seal, { x: b.x - Math.sign(seal.turn) * 30, y: b.y }, s.speed, dt) || b.popped || seal.stepT > s.ms;
@@ -221,10 +233,12 @@ function stepSeal(sea, seal, dt, rand) {
         seal.x += seal.vx * dt / 1000; seal.y += seal.vy * dt / 1000;
         done = p >= 1;
         if (done) seal.roll = 0;
-      } else if (s.trick === 'loop') {
-        // A forward loop: round a circle above (or below, near the surface) while the body turns with it.
+      } else if (s.trick === 'loop' || s.trick === 'spiral') {
+        // A forward loop: round a circle above (or below, near the surface) while the body turns with it;
+        // the spiral twists all the way round as it goes.
         looping = true;
-        const p = clamp(seal.stepT / s.ms), a = Math.PI * 2 * smooth(0, 1, p), R = 24, f = seal.loopFrom;
+        const p = clamp(seal.stepT / s.ms), a = Math.PI * 2 * smooth(0, 1, p), R = s.small ? 18 : 24, f = seal.loopFrom;
+        if (s.trick === 'spiral') { rolling = true; seal.roll = Math.PI * 2 * smooth(0.1, 0.9, p); }
         const up = f.y - sea.top > 2 * R + 20 ? -1 : 1;
         seal.x = f.x + f.dir * Math.sin(a) * R + f.dir * p * 30;
         seal.y = f.y + up * (1 - Math.cos(a)) * R;
@@ -252,13 +266,26 @@ function stepSeal(sea, seal, dt, rand) {
   if (seal.y < sea.top + 18) { seal.y = sea.top + 18; seal.vy = Math.max(0, seal.vy); }
   if (seal.y > sea.bottom - 18) { seal.y = sea.bottom - 18; seal.vy = Math.min(0, seal.vy); }
 
-  // Turning round: when it swims the other way its body swings through, rather than flipping at once.
-  const want = Math.abs(seal.vx) > 6 ? Math.sign(seal.vx) : Math.sign(seal.turn) || 1;
-  seal.turn += clamp(want - seal.turn, -dt / 260, dt / 260);
+  // Turning round, the way a seal does: up and over in a half loop with a half twist (down and under
+  // near the surface), coming out upright and facing the other way.
+  const dir = Math.sign(seal.turn) || 1;
+  if (!seal.uturn && !looping && !rolling && seal.mode !== 'sleep' && seal.vx * dir < -8) {
+    seal.uturn = { t: 0, from: dir, sense: seal.y - sea.top > 60 ? -1 : 1, ms: 760 };
+  }
+  if (seal.uturn) {
+    const u = seal.uturn;
+    u.t += dt;
+    const p = smooth(0, 1, u.t / u.ms);
+    seal.turn = u.from;
+    seal.pitch = u.sense * Math.PI * p;
+    seal.roll = Math.PI * smooth(0.15, 0.85, u.t / u.ms);
+    seal.y += u.sense * Math.sin(Math.PI * clamp(u.t / u.ms)) * 0.9 * dt / 16;
+    if (u.t >= u.ms) { seal.turn = -u.from; seal.pitch = 0; seal.roll = 0; seal.uturn = null; }
+  }
   // Nose follows its path up and down (a loop sets it directly).
   const pitchWant = looping ? seal.loopAngle : speed > 8 && seal.mode !== 'sleep' ? clamp(Math.atan2(seal.vy, Math.abs(seal.vx) + 4) * 0.85, -1.1, 1.1) : 0;
-  seal.pitch += ((looping ? pitchWant : pitchWant) - seal.pitch) * (looping ? 1 : Math.min(1, dt / 220));
-  if (!rolling && seal.mode !== 'sleep') seal.roll *= Math.max(0, 1 - dt / 300);
+  if (!seal.uturn) seal.pitch += (pitchWant - seal.pitch) * (looping ? 1 : Math.min(1, dt / 220));
+  if (!rolling && !seal.uturn && seal.mode !== 'sleep') seal.roll *= Math.max(0, 1 - dt / 300);
   // Flippers: faster when it is swimming fast.
   seal.phase += dt * (0.0045 + speed * 0.00016);
   // An occasional breath out while swimming.
@@ -372,23 +399,23 @@ function sealAt(u, v, s) {
   return { c, a: alpha };
 }
 
-// Kelp: a strand from the sand up, swaying more towards its tip, with leaves on alternate sides.
+// Kelp: wide ribbons from the sand up, rippling in a wave that travels up from the base and grows towards
+// the tip, twisting as they go (the lighter front, then the darker back, turns to face you).
+const RIBBON = [104, 190, 118], RIBBON_BACK = [56, 132, 82], RIBBON_EDGE = [38, 100, 64];
 function drawKelp(px, k, strand, clock) {
-  const baseY = oy(k) + KEY - 13, tipY = baseY - strand.h;
-  const sway = Y => { const s = clamp((baseY - Y) / strand.h); return strand.x + Math.sin(clock / 900 + strand.phase - s * 2.2) * 7 * s ** 1.3; };
-  const x0 = Math.floor(strand.x - 18 - ox(k)), x1 = Math.ceil(strand.x + 18 - ox(k));
-  for (let y = Math.max(0, Math.floor(tipY - 4 - oy(k))); y < Math.min(KEY, Math.ceil(baseY - oy(k))); y++) {
-    const Y = oy(k) + y, s = clamp((baseY - Y) / strand.h), cx = sway(Y), half = strand.w * (1 - s * 0.55);
-    for (let x = Math.max(0, x0); x < Math.min(KEY, x1); x++) {
-      const X = ox(k) + x, i = (y * KEY + x) * 4;
-      let d = Math.abs(X - cx) - half;
-      // Leaves every 13 px or so, alternating sides, tilted up.
-      const leafN = Math.round((baseY - Y) / 13), side = leafN % 2 ? 1 : -1;
-      const ly = baseY - leafN * 13 + 3, lx = sway(ly) + side * 5;
-      if (leafN > 0 && baseY - ly < strand.h - 4) d = Math.min(d, sdEllipse(X - lx, Y - ly, 5.5, 2.2));
-      const a = clamp(0.5 - d);
+  const baseY = oy(k) + KEY - 13, h = strand.h, tipY = baseY - h;
+  const centre = s => strand.x + Math.sin(clock / 1100 + strand.phase - s * 3.1) * 9 * s ** 1.25 + Math.sin(clock / 1700 + strand.phase * 1.7 - s * 5) * 2.2 * s;
+  const twist = s => Math.cos(clock / 1300 + strand.phase - s * 4.2);
+  for (let y = Math.max(0, Math.floor(tipY - 2 - oy(k))); y < Math.min(KEY, Math.ceil(baseY - oy(k)) + 1); y++) {
+    const Y = oy(k) + y + 0.5, s = clamp((baseY - Y) / h), cx = centre(s), tw = twist(s);
+    const half = strand.w * 1.9 * (1 - 0.3 * s) * (0.42 + 0.58 * Math.abs(tw)) * smooth(1.02, 0.86, s);
+    for (let x = Math.max(0, Math.floor(cx - half - 2 - ox(k))); x < Math.min(KEY, Math.ceil(cx + half + 2 - ox(k))); x++) {
+      const X = ox(k) + x + 0.5, d = Math.abs(X - cx) - half, a = clamp(0.5 - d);
       if (a <= 0) continue;
-      const col = mixc(KELP, KELP_DARK, clamp(1 + d / 1.4) * 0.6 + (X > cx ? 0.15 : 0));
+      let col = mixc(RIBBON_BACK, RIBBON, (tw + 1) / 2);
+      col = mixc(col, [190, 238, 190], (1 - Math.abs(X - cx) / Math.max(half, 0.5)) ** 2 * 0.22 * Math.max(0, tw));
+      col = mixc(col, RIBBON_EDGE, clamp(1 + d / 1.2) * 0.5);
+      const i = (y * KEY + x) * 4;
       for (let j = 0; j < 3; j++) px[i + j] = Math.round(px[i + j] * (1 - a) + col[j] * a);
     }
   }
