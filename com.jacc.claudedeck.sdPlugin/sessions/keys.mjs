@@ -107,8 +107,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     const real = keys.size > 0;
     const placed = real ? placedKeys() : Array.from({ length: 15 }, (_, i) =>
       ({ context: `preview-${i}`, row: Math.floor(i / 5), column: i % 5, folder: '' }));
-    const { faces } = facesFor(placed);
-    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, ...faces.get(k.context) })) };
+    const { faces, assigned: on } = facesFor(placed);
+    return { real, keys: placed.map(k => ({ row: k.row, column: k.column, ...faces.get(k.context),
+      ids: (on.get(k.context) ?? []).map(x => x.id) })) };
   }
 
   function refresh() { sessions = loadSessions(); config = readConfig(); paint(); }

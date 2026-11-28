@@ -57,7 +57,8 @@ const control = (name, fn) => test(`control: ${name}`, () => withPage({ autoKeys
 }));
 
 control('a pin shows only its repo, re-pins to another repo, and clearing it frees the key', async (page, deck) => {
-  const pin = page.locator('#pins input').nth(1); // the second key
+  await page.locator('#deck [data-row="0"][data-col="1"]').click(); // the second key, in the deck picture
+  const pin = page.locator('#key-panel input[name=pin]');
   const only = (title, others) => deck.until(() => deck.texts('k1').includes(title) && !others.some(t => deck.texts('k1').includes(t)), `only ${title} on k1`);
   await pin.fill('/code/beta'); await pin.press('Enter');
   await only('BBB', ['AAA', 'CLOUDX', 'ONOTHER', 'GONE1']);

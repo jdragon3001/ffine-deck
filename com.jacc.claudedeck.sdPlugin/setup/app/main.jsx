@@ -1,0 +1,372 @@
+// The setup page: a live picture of the deck (click a key to pin it or edit what it shows), then
+// repos, sources, devices and sessions. Every change is saved at once; the deck repaints within a second.
+// Built into ../app.js with `npm run build`.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+
+const COLUMNS = 5, ROWS = 3;
+const DEFAULT_KEY = '#17171b';
+const SOURCES = [['claude', 'local', 'Claude Code, this Mac'], ['claude', 'cloud', 'Claude Code, cloud'],
+  ['codex', 'local', 'Codex, this Mac'], ['codex', 'cloud', 'Codex, cloud']];
+const STATE_LABEL = { working: 'Working', blocked: 'Needs you', done: 'Done', idle: 'Idle' };
+
+// Same rule as projectName in sessions/board.mjs: a harness worktree (repo/.claude/worktrees/<step>) is its repo.
+const repoName = project => project.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '').split('/').filter(Boolean).pop() || project;
+const withKey = (map, key, value) => {
+  const next = { ...map };
+  if (value) next[key] = value; else delete next[key];
+  return next;
+};
+const toggled = (list, x, on) => (on ? [...list.filter(v => v !== x), x] : list.filter(v => v !== x));
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+// The deck shows only PNGs, so an SVG is drawn into a 512px square PNG here, in the browser.
+async function svgToPng(text) {
+  const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+  if (svg.nodeName !== 'svg') throw new Error('That file is not an SVG.');
+  const box = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+  const size = attr => (/^[\d.]+(px)?$/.test(svg.getAttribute(attr) ?? '') ? parseFloat(svg.getAttribute(attr)) : 0);
+  let w = size('width') || box[2] || 512, h = size('height') || box[3] || 512;
+  const scale = 512 / Math.max(w, h);
+  w *= scale; h *= scale;
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('This SVG could not be drawn.')); img.src = url; });
+    const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 512 });
+    canvas.getContext('2d').drawImage(img, (512 - w) / 2, (512 - h) / 2, w, h);
+    return canvas.toDataURL('image/png');
+  } finally { URL.revokeObjectURL(url); }
+}
+const readAsDataUrl = file => new Promise((ok, bad) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result); r.onerror = () => bad(new Error('Could not read that file.'));
+  r.readAsDataURL(file);
+});
+async function uploadLogo(repo, file, refresh) {
+  try {
+    const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+    if (!isSvg && !/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a PNG, JPEG, WebP or SVG image.');
+    const data = isSvg ? await svgToPng(await file.text()) : await readAsDataUrl(file);
+    const res = await post('/api/logo', { repo, data });
+    if (!res.ok) throw new Error((await res.json()).error ?? 'Upload failed');
+  } catch (e) { alert(e.message); }
+  refresh();
+}
+
+// A text box that keeps what you type while the page refreshes, and saves on Enter or when you leave it.
+function TextField({ value, onSave, ...props }) {
+  const [draft, setDraft] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setDraft(value); }, [value]);
+  const commit = () => { if (draft.trim() !== value) onSave(draft.trim()); };
+  return <input type="text" value={draft} {...props}
+    onChange={e => setDraft(e.target.value)}
+    onFocus={() => { focused.current = true; }}
+    onBlur={() => { focused.current = false; commit(); }}
+    onKeyDown={e => { if (e.key === 'Enter') { commit(); e.currentTarget.blur(); } }} />;
+}
+
+// A round colour swatch; saves a moment after you stop dragging in the picker.
+function Swatch({ value, fallback, onSave, label }) {
+  const [draft, setDraft] = useState(value ?? fallback ?? DEFAULT_KEY);
+  const timer = useRef();
+  useEffect(() => { setDraft(value ?? fallback ?? DEFAULT_KEY); }, [value, fallback]);
+  return <input type="color" className="swatch" aria-label={label} title={label} value={draft}
+    onChange={e => { const v = e.target.value; setDraft(v); clearTimeout(timer.current); timer.current = setTimeout(() => onSave(v), 250); }} />;
+}
+
+// Flips at once on click; the saved value takes over again once the save comes back.
+function Toggle({ title, note, checked, onChange }) {
+  const [on, setOn] = useState(checked);
+  useEffect(() => { setOn(checked); }, [checked]);
+  return <label className="row toggle">
+    <span className="grow"><span className="name">{title}</span>{note && <small>{note}</small>}</span>
+    <input type="checkbox" checked={on} onChange={e => { setOn(e.target.checked); onChange(e.target.checked); }} />
+  </label>;
+}
+
+// A small menu behind a "⋯" button.
+function Menu({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const close = e => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const shown = items.filter(Boolean);
+  if (!shown.length) return <span className="menu-spacer" />;
+  return <span className="menu" ref={ref}>
+    <button className="icon" aria-label="More" onClick={() => setOpen(!open)}>⋯</button>
+    {open && <div className="menu-pop" role="menu">
+      {shown.map(([label, act]) => <button key={label} role="menuitem" onClick={() => { setOpen(false); act(); }}>{label}</button>)}
+    </div>}
+  </span>;
+}
+
+// The repo's logo on its key colour, like a tiny key. Click to choose a file, or drop one on it.
+function LogoTile({ repo, src, color, custom, refresh, big }) {
+  const file = useRef();
+  const [over, setOver] = useState(false);
+  return <>
+    <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
+      onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadLogo(repo, f, refresh); }} />
+    <button className={`tile${over ? ' over' : ''}${big ? ' big' : ''}`} style={{ background: color }}
+      aria-label={custom ? 'Change logo' : 'Upload logo'} title="Click or drop an image (PNG, JPEG, WebP or SVG)"
+      onClick={() => file.current.click()}
+      onDragOver={e => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f) uploadLogo(repo, f, refresh); }}>
+      <img src={src} alt="" />
+      <span className="tile-hint">{custom ? 'Change' : 'Upload'}</span>
+    </button>
+  </>;
+}
+
+// Where a repo's logo thumbnail comes from: its own upload, else its tool's default.
+function logoFinder(config, sessions) {
+  return (repo, stamp) => {
+    const own = config.logos?.[repo];
+    if (own) return `/logos/${own}?v=${stamp}`;
+    const tools = sessions.filter(s => repoName(s.project) === repo).map(s => s.tool);
+    return `/logos/default-${tools.includes('claude') || !tools.length ? 'claude' : 'codex'}.png`;
+  };
+}
+
+function RepoRow({ repo, config, save, logoSrc, refresh }) {
+  const color = config.colors?.[repo];
+  return <div className="row repo" onDragOver={e => e.preventDefault()}>
+    <LogoTile repo={repo} src={logoSrc} color={color ?? config.keyColor ?? DEFAULT_KEY} custom={Boolean(config.logos?.[repo])} refresh={refresh} />
+    <span className="repo-name">{repo}</span>
+    <TextField value={config.nicknames[repo] ?? ''} placeholder="Nickname" aria-label={`Nickname for ${repo}`}
+      onSave={v => save({ nicknames: withKey(config.nicknames, repo, v) })} />
+    <Swatch value={color} fallback={config.keyColor} label={`Key colour for ${repo}`}
+      onSave={v => save({ colors: withKey(config.colors ?? {}, repo, v) })} />
+    <Menu items={[
+      config.logos?.[repo] && ['Reset logo', async () => { await post('/api/logo', { repo, data: null }); refresh(); }],
+      color && ['Reset colour', () => save({ colors: withKey(config.colors ?? {}, repo, null) })],
+    ]} />
+  </div>;
+}
+
+// The key picked in the deck picture: what it shows, its pin, and the repo behind it.
+function Inspector({ selected, state, save, logoSrc, refresh }) {
+  const { config, sessions, keys } = state;
+  if (!selected) {
+    return <aside className="inspector empty-state" id="key-panel">
+      <div className="empty-icon" aria-hidden="true">⌘</div>
+      <p><b>Select a key</b> to see what it shows, pin it to a repo, or change its logo and colour.</p>
+    </aside>;
+  }
+  const where = `Row ${selected.row + 1} · Column ${selected.column + 1}`;
+  if (selected.isNew) {
+    return <aside className="inspector" id="key-panel">
+      <div className="insp-head"><span className="eyebrow">{where}</span><h3>New session</h3></div>
+      <p className="muted">A press starts a new session. Holding it opens this page.</p>
+      <label className="field"><span>Starts a session in</span>
+        <select value={config.newMode ?? 'app'} onChange={e => save({ newMode: e.target.value })}>
+          <option value="app">Claude app</option>
+          <option value="terminal">VS Code terminal (claude)</option>
+          <option value="tab">VS Code Claude tab</option>
+        </select></label>
+    </aside>;
+  }
+  const key = keys.find(k => k.row === selected.row && k.column === selected.column);
+  const onKey = sessions.filter(s => selected.ids?.includes(s.id));
+  const repo = onKey[0] ? repoName(onKey[0].project) : (key?.folder ? repoName(key.folder) : null);
+  const folders = [...new Set(sessions.map(s => s.project.replace(/\/\.claude\/worktrees\/.*$/, '')))].filter(p => p.startsWith('/'));
+  return <aside className="inspector" id="key-panel">
+    <div className="insp-head"><span className="eyebrow">{where}</span>
+      <h3>{selected.title || 'Empty key'}</h3></div>
+    {onKey.length > 0 && <div className="insp-sessions">
+      {onKey.map(s => <div key={s.id} className="mini-session">
+        <span className={`dot ${s.state}`} title={STATE_LABEL[s.state]} />
+        <span className="grow"><span className="name">{s.title || s.id}</span>
+          <small>{STATE_LABEL[s.state]} · {s.tool} {s.where}</small></span>
+        <button className="ghost" onClick={() => save({ hidden: toggled(config.hidden, s.id, true) })}>Hide</button>
+      </div>)}
+    </div>}
+    {key && <label className="field"><span>Pin to a folder</span>
+      <TextField name="pin" value={config.pins[key.context] ?? ''} placeholder="Takes the next session" list="folders"
+        onSave={v => save({ pins: withKey(config.pins, key.context, v) })} />
+      <datalist id="folders">{folders.map(f => <option key={f} value={f} />)}</datalist>
+      <small>A pinned key shows only sessions in that folder.</small></label>}
+    {repo && <div className="field"><span>{repo}</span>
+      <div className="insp-repo">
+        <LogoTile big repo={repo} src={logoSrc(repo)} color={config.colors?.[repo] ?? config.keyColor ?? DEFAULT_KEY}
+          custom={Boolean(config.logos?.[repo])} refresh={refresh} />
+        <div className="grow stack">
+          <TextField value={config.nicknames[repo] ?? ''} placeholder="Nickname" aria-label={`Nickname for ${repo}`}
+            onSave={v => save({ nicknames: withKey(config.nicknames, repo, v) })} />
+          <div className="inline"><Swatch value={config.colors?.[repo]} fallback={config.keyColor} label={`Key colour for ${repo}`}
+            onSave={v => save({ colors: withKey(config.colors ?? {}, repo, v) })} /><small>Key colour</small></div>
+        </div>
+      </div></div>}
+  </aside>;
+}
+
+function Deck({ preview, state, selected, onSelect }) {
+  const cells = Array.from({ length: COLUMNS * ROWS }, (_, i) => {
+    const row = Math.floor(i / COLUMNS), column = i % COLUMNS;
+    const k = preview?.keys.find(k => k.row === row && k.column === column);
+    const key = state.keys.find(k => k.row === row && k.column === column);
+    return { row, column, image: k?.image, title: k?.title, ids: k?.ids, isNew: k?.title === 'New' && !key, pinned: Boolean(key?.folder) };
+  });
+  return <div className="deck" id="deck" aria-label="What the deck's keys show now">
+    {cells.map(c => {
+      const on = selected && selected.row === c.row && selected.column === c.column;
+      return <button key={`${c.row},${c.column}`} className={`key${on ? ' selected' : ''}`} data-row={c.row} data-col={c.column}
+        aria-label={`Key row ${c.row + 1}, column ${c.column + 1}${c.title ? `: ${c.title}` : ''}`}
+        onClick={() => onSelect(on ? null : c)}>
+        {c.image && <img src={c.image} alt="" />}
+        {c.title && <span className="key-title">{c.title}</span>}
+        {c.pinned && <span className="pin-badge" title="Pinned">●</span>}
+      </button>;
+    })}
+  </div>;
+}
+
+function App() {
+  const [state, setState] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [stamp, setStamp] = useState(Date.now());
+
+  const load = async () => {
+    try { setState(await (await fetch('/api/state')).json()); setOffline(false); } catch { setOffline(true); }
+  };
+  const refresh = () => { setStamp(Date.now()); load(); };
+  const save = async patch => { await post('/api/config', patch); await load(); };
+
+  useEffect(() => {
+    load();
+    const drawDeck = async () => {
+      try { setPreview(await (await fetch('/api/preview')).json()); setOffline(false); } catch { setOffline(true); }
+    };
+    drawDeck();
+    const a = setInterval(drawDeck, 1000);
+    const b = setInterval(() => { if (document.activeElement?.tagName !== 'INPUT') load(); }, 3000);
+    return () => { clearInterval(a); clearInterval(b); };
+  }, []);
+
+  // Keep the selected key's title and sessions current as the deck changes.
+  const current = useMemo(() => {
+    if (!selected || !preview) return selected;
+    const k = preview.keys.find(k => k.row === selected.row && k.column === selected.column);
+    return { ...selected, title: k?.title, ids: k?.ids };
+  }, [selected, preview]);
+
+  if (!state) return <div className="loading">Loading…</div>;
+  const { config, sessions } = state;
+  const logoSrc = logoFinder(config, sessions);
+  const lastActive = {};
+  for (const s of sessions) lastActive[repoName(s.project)] = Math.max(lastActive[repoName(s.project)] ?? 0, s.updatedAt ?? 0);
+  const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])]
+    .sort((a, b) => (lastActive[b] ?? 0) - (lastActive[a] ?? 0) || a.localeCompare(b));
+  const devices = [...new Set([...sessions.map(s => s.device), ...config.hiddenDevices])].sort();
+  const ids = [...new Set([...[...sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map(s => s.id), ...config.hidden])];
+  const status = offline ? ['Offline', ''] : preview?.real ? ['Live', 'live'] : ['Preview', ''];
+
+  return <div className="shell">
+    <nav aria-label="Sections">
+      <div className="brand"><img src="/logo.svg" alt="" />Agent Deck</div>
+      <a href="#sec-deck">Deck</a>
+      <a href="#sec-repos">Repos <span className="count">{repos.length || ''}</span></a>
+      <a href="#sec-sources">Sources</a>
+      <a href="#sec-devices">Devices</a>
+      <a href="#sec-sessions">Sessions <span className="count">{sessions.length || ''}</span></a>
+      <div className="foot">Changes save as you make them and reach the deck within a second.</div>
+    </nav>
+    <main>
+      <header>
+        <div><h1>Deck setup</h1><p className="sub">Every agent session, one key each.</p></div>
+        <span id="status" className={`pill ${status[1]}`}>{status[0]}</span>
+      </header>
+
+      <section className="block" id="sec-deck">
+        <div className="deck-area">
+          <div className="deck-wrap">
+            <Deck preview={preview} state={state} selected={current} onSelect={setSelected} />
+            <p id="deck-note">{preview?.real ? 'Click a key to pin it or edit what it shows.'
+              : 'The deck has no Agent session keys yet. Run ./install.sh to lay it out; this is what it would show.'}</p>
+          </div>
+          <Inspector selected={current} state={state} save={save} logoSrc={r => logoSrc(r, stamp)} refresh={refresh} />
+        </div>
+        <div className="card settings">
+          <div className="row"><span className="grow"><span className="name">Key order</span>
+            <small>Fixed keeps every session in place. Grouped puts a repo's sessions side by side.</small></span>
+            <div className="segmented" role="radiogroup" aria-label="Key order">
+              {[['fixed', 'Fixed'], ['grouped', 'Grouped by repo']].map(([v, label]) =>
+                <button key={v} role="radio" aria-checked={(config.order ?? 'fixed') === v}
+                  className={(config.order ?? 'fixed') === v ? 'on' : ''} onClick={() => save({ order: v })}>{label}</button>)}
+            </div></div>
+          <div className="row"><span className="grow"><span className="name">New key</span>
+            <small>What a press starts. Hold the key to open this page.</small></span>
+            <select id="new-mode" value={config.newMode ?? 'app'} onChange={e => save({ newMode: e.target.value })}>
+              <option value="app">Claude app</option>
+              <option value="terminal">VS Code terminal (claude)</option>
+              <option value="tab">VS Code Claude tab</option>
+            </select></div>
+          <div className="row"><span className="grow"><span className="name">Key colour</span>
+            <small>Every key's background; a repo's own colour beats it. Needs-you and done keep red and green.</small></span>
+            <span className="inline" id="key-color">
+              <Swatch value={config.keyColor} label="Key colour for every key" onSave={v => save({ keyColor: v })} />
+              <Menu items={[config.keyColor && ['Reset colour', () => save({ keyColor: null })]]} />
+            </span></div>
+        </div>
+      </section>
+
+      <section className="block" id="sec-repos">
+        <div className="block-head"><h2>Repos</h2><span className="count">{repos.length}</span><p>Drop an image on a logo to change it</p></div>
+        <div className="card" id="nicknames">
+          {repos.length ? repos.map(r => <RepoRow key={r} repo={r} config={config} save={save} logoSrc={logoSrc(r, stamp)} refresh={refresh} />)
+            : <div className="empty">No repos yet. They appear when a session starts.</div>}
+        </div>
+      </section>
+
+      <section className="block" id="sec-sources">
+        <div className="block-head"><h2>Sources</h2><p>Where sessions come from</p></div>
+        <div className="card" id="sources">
+          {SOURCES.map(([tool, where, name]) => <Toggle key={name} title={name} note={`${tool}:${where}`}
+            checked={!config.off.includes(`${tool}:${where}`)} onChange={on => save({ off: toggled(config.off, `${tool}:${where}`, !on) })} />)}
+          <Toggle title="Headless Claude sessions" note="Started by a script or harness with claude -p, with no window"
+            checked={Boolean(config.headless)} onChange={on => save({ headless: on })} />
+        </div>
+      </section>
+
+      <section className="block" id="sec-devices">
+        <div className="block-head"><h2>Devices</h2></div>
+        <div className="card" id="devices">
+          {devices.length ? devices.map(d => <Toggle key={d} title={d} note="Show its sessions" checked={!config.hiddenDevices.includes(d)}
+            onChange={on => save({ hiddenDevices: toggled(config.hiddenDevices, d, !on) })} />)
+            : <div className="empty">No devices yet.</div>}
+        </div>
+      </section>
+
+      <section className="block" id="sec-sessions">
+        <div className="block-head"><h2>Sessions</h2><span className="count">{sessions.length}</span><p>Newest first</p></div>
+        <div className="card" id="sessions">
+          {ids.length ? ids.map(id => {
+            const s = sessions.find(x => x.id === id);
+            const hidden = config.hidden.includes(id);
+            return <div key={id} className="row">
+              <span className={`dot ${s ? s.state : 'gone'}`} title={s ? STATE_LABEL[s.state] : 'Gone'} />
+              <span className="grow"><span className="name">{s ? (s.title || s.id) : id}{hidden && <span className="tag">hidden</span>}</span>
+                <small>{s ? `${repoName(s.project)} · ${s.tool} ${s.where} · ${s.device}` : 'No longer running'}</small></span>
+              <span className="actions">
+                <button className="ghost" onClick={() => save({ hidden: toggled(config.hidden, id, !hidden) })}>{hidden ? 'Unhide' : 'Hide'}</button>
+                {s && <button className="ghost danger" onClick={async () => { await post('/api/remove', { id }); load(); }}>Remove</button>}
+              </span>
+            </div>;
+          }) : <div className="empty">No sessions.</div>}
+        </div>
+      </section>
+    </main>
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
