@@ -8,13 +8,14 @@
   <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
   <style>
     /* Dark by default; light when the Mac is in light mode, unless the page's switch says otherwise
-       (data-theme on <html>). The picture of the deck stays dark: it is the device. */
+       (data-theme on <html>). In light mode the deck's frame is light too. */
     :root {
       --bg: #08090a; --panel: #0f1012; --raised: #17181b; --hover: #1d1e22;
       --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.12); --line-hover: rgba(255,255,255,.2);
       --text: #f7f8f8; --muted: #8a8f98; --faint: #62666d;
       --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.18);
       --seg-on: #2a2b31; --switch-off: #2a2b30; --menu: #1a1b1f; --shadow: rgba(0,0,0,.7);
+      --frame: #050506; --frame-edge: rgba(255,255,255,.12); --frame-shadow: rgba(0,0,0,.8); --keybed: #0e0e11;
       --green: #2fd36b; --red: #ff3b47;
       color-scheme: dark;
     }
@@ -23,12 +24,14 @@
       --text: #17171a; --muted: #5f636b; --faint: #8b8f97;
       --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.14);
       --seg-on: #ffffff; --switch-off: #d6d7dc; --menu: #ffffff; --shadow: rgba(16,18,27,.14);
+      --frame: #e4e5ea; --frame-edge: rgba(0,0,0,.10); --frame-shadow: rgba(16,18,27,.22); --keybed: #d3d5dc;
       color-scheme: light; } }
     :root[data-theme="light"] { --bg: #f6f6f7; --panel: #ffffff; --raised: #f3f3f5; --hover: #ebebee;
       --line: rgba(0,0,0,.08); --line-strong: rgba(0,0,0,.14); --line-hover: rgba(0,0,0,.24);
       --text: #17171a; --muted: #5f636b; --faint: #8b8f97;
       --accent: #5e6ad2; --accent-soft: rgba(94,106,210,.14);
       --seg-on: #ffffff; --switch-off: #d6d7dc; --menu: #ffffff; --shadow: rgba(16,18,27,.14);
+      --frame: #e4e5ea; --frame-edge: rgba(0,0,0,.10); --frame-shadow: rgba(16,18,27,.22); --keybed: #d3d5dc;
       color-scheme: light; }
     * { box-sizing: border-box; }
     html, body { background: var(--bg); }
@@ -79,8 +82,8 @@
     .deck-wrap { padding: 22px; border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; justify-content: center;
       background: radial-gradient(120% 80% at 50% 0%, rgba(94,106,210,.10), transparent 60%), var(--panel); }
     .deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 14px; width: 100%; max-width: 600px; margin: 0 auto;
-      background: #050506; border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: 0 20px 50px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.04); }
-    .key { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 12px; background: #0e0e11; overflow: hidden; cursor: pointer;
+      background: var(--frame); border: 1px solid var(--frame-edge); border-radius: 16px; box-shadow: 0 20px 50px -20px var(--frame-shadow), inset 0 1px 0 rgba(255,255,255,.06); }
+    .key { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 12px; background: var(--keybed); overflow: hidden; cursor: pointer;
       box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); transition: transform .15s ease, box-shadow .15s ease; }
     .key:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
     .key.selected { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); }
