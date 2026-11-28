@@ -11,6 +11,7 @@ import { LOGO_DIR, toPng } from '../sessions/logos.mjs';
 
 export const DEFAULT_PORT = 47821; // fixed, so the inspector and a bookmark can link to it
 const PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'page.html');
+const LOGO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'images', 'logo.svg');
 const MAX_BODY = 64 * 1024;
 const MAX_LOGO_BODY = 4 * 1024 * 1024; // an uploaded logo arrives as a data URL
 
@@ -62,6 +63,10 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
     if (method === 'GET' && url === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(PAGE));
+    }
+    if (method === 'GET' && url === '/logo.svg') {
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
+      return res.end(fs.readFileSync(LOGO));
     }
     if (method === 'GET' && url === '/api/state') {
       return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys() });

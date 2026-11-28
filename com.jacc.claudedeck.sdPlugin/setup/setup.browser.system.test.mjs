@@ -127,3 +127,20 @@ test('at 360px wide the filled page has no horizontal scroll', () => {
     assert.equal(doc, view);
   }, { width: 360, height: 800 });
 });
+
+test('an SVG uploaded as a repo logo is drawn into a PNG and shows on the key', () =>
+  withPage({ autoKeys: 1, sessions: [record('a', { project: '/code/payments', title: 'TASKA', state: 'working' })] }, async (page, deck) => {
+    const { decodePng } = await import('../sessions/png.mjs');
+    const svg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'svg-')), 'red.svg');
+    fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000"/></svg>');
+    const row = page.locator('#nicknames .row', { hasText: 'payments' });
+    await row.locator('input[type=file]').setInputFiles(svg);
+    const red = () => {
+      const img = deck.images.get('k0');
+      if (!img) return false;
+      const [r, g, b] = decodePng(Buffer.from(img.split(',')[1], 'base64')).at(72, 50);
+      return r > 230 && g < 30 && b < 30;
+    };
+    await deck.until(red, 'the red SVG logo on the key');
+    await row.getByRole('button', { name: 'Change logo' }).waitFor();
+  }));

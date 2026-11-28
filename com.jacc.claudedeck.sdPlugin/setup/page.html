@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Agent Deck</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <style>
     :root {
       --bg: #08090a; --panel: #0f1012; --raised: #16171a; --hover: #1c1d21;
@@ -23,10 +24,7 @@
     .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
     nav { position: sticky; top: 0; height: 100vh; padding: 16px 10px; border-right: 1px solid var(--line); background: var(--panel); }
     .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; font-weight: 600; font-size: 14px; }
-    .brand-mark { width: 22px; height: 22px; border-radius: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 4px;
-      background: linear-gradient(135deg, #5e6ad2, #8b5cf6); }
-    .brand-mark i { background: rgba(255,255,255,.85); border-radius: 1px; }
-    .brand-mark i:nth-child(2), .brand-mark i:nth-child(6) { background: rgba(255,255,255,.35); }
+    .brand img { width: 26px; height: 26px; display: block; }
     nav a { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }
     nav a:hover { background: var(--hover); color: var(--text); }
     nav a.on { background: var(--raised); color: var(--text); }
@@ -135,7 +133,7 @@
 <body>
 <div class="shell">
   <nav aria-label="Sections">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Agent Deck</div>
+    <div class="brand"><img src="/logo.svg" alt="" />Agent Deck</div>
     <a href="#sec-deck" class="on">Deck</a>
     <a href="#sec-repos">Repos <span class="count" id="n-repos"></span></a>
     <a href="#sec-pins">Pinned keys</a>
@@ -228,10 +226,13 @@
 
     // Upload a repo's own logo (PNG, JPEG or WebP), or reset it to the Claude / GPT default.
     function logoPicker(repo, custom) {
-      const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true,
-        onchange: () => {
+      const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml,.svg', hidden: true,
+        onchange: async () => {
           const f = file.files[0];
           if (!f) return;
+          if (f.type === 'image/svg+xml' || /\.svg$/i.test(f.name)) {
+            try { return sendLogo(repo, await svgToPng(await f.text())); } catch (e) { return alert(e.message); }
+          }
           const reader = new FileReader();
           reader.onload = () => sendLogo(repo, reader.result);
           reader.readAsDataURL(f);
@@ -247,6 +248,25 @@
         onchange: () => onSave(input.value) });
       return el('span', { className: 'actions' }, input,
         value ? el('button', { className: 'ghost', title: 'Reset colour', onclick: () => onSave(null) }, 'Reset') : '');
+    }
+    // The deck shows only PNGs, so an SVG is drawn into a 512px square PNG here, in the browser.
+    async function svgToPng(text) {
+      const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+      if (svg.nodeName !== 'svg') throw new Error('That file is not an SVG.');
+      const box = (svg.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+      const size = attr => (/^[\d.]+(px)?$/.test(svg.getAttribute(attr) ?? '') ? parseFloat(svg.getAttribute(attr)) : 0);
+      let w = size('width') || box[2] || 512, h = size('height') || box[3] || 512;
+      const scale = 512 / Math.max(w, h);
+      w *= scale; h *= scale;
+      svg.setAttribute('width', w); svg.setAttribute('height', h);
+      const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+      try {
+        const img = new Image();
+        await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('This SVG could not be drawn.')); img.src = url; });
+        const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 512 });
+        canvas.getContext('2d').drawImage(img, (512 - w) / 2, (512 - h) / 2, w, h);
+        return canvas.toDataURL('image/png');
+      } finally { URL.revokeObjectURL(url); }
     }
     async function sendLogo(repo, data) {
       const res = await fetch('/api/logo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, data }) });
