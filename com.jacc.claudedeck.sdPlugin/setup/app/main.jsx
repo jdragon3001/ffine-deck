@@ -458,7 +458,8 @@ function Picker() {
     fetch('/api/state').then(r => r.json()).then(j => setConfig(j.config));
   }, []);
   const opensIn = kind === 'claude-code' ? (config.claudeOpen ?? config.newMode ?? 'terminal') : kind === 'codex' ? (config.codexOpen ?? 'app') : null;
-  const wantsRepo = opensIn && opensIn !== 'app';
+  // Claude Code takes the repo everywhere (the Claude app asks once to trust it); the Codex app picks its own.
+  const wantsRepo = kind === 'claude-code' || (kind === 'codex' && opensIn === 'terminal');
   const shown = (repos ?? []).filter(r => r.toLowerCase().includes(filter.toLowerCase()));
   const choices = [null, ...shown];
   const start = async (repo = choices[pick] ?? null) => {

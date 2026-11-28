@@ -1,5 +1,6 @@
 // Brings a person to a session, or opens a new one, in whatever app hosts it.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { DECK_DIR } from './store.mjs';
@@ -30,6 +31,22 @@ export const codexThreadLink = session =>
   session.tool === 'codex' && session.jump?.bundle === CODEX_APP && /^[0-9a-f-]{36}$/i.test(session.id)
     ? `codex://threads/${session.id}` : null;
 
+// The Claude app keeps its own id for each Claude Code session it hosts (local_<uuid>), with Claude
+// Code's session id beside it (cliSessionId), in claude-code-sessions/<account>/<org>/local_<uuid>.json.
+// That id opens the session: claude://code/continue?session=local_<uuid>. Falls back to the newest
+// session in the same folder when the file does not name Claude Code's id.
+const APP_SESSIONS = process.env.DECK_CLAUDE_SESSIONS ?? path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude-code-sessions');
+export function claudeAppSession(cliId, folder, dir = APP_SESSIONS) {
+  let files = [];
+  try { files = fs.readdirSync(dir, { recursive: true }).filter(f => /(^|\/)local_[\w-]+\.json$/.test(f)); } catch { return null; }
+  const all = files.map(f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } })
+    .filter(s => s && !s.isArchived && /^local_[A-Za-z0-9-]{1,64}$/.test(s.sessionId ?? ''));
+  const exact = all.find(s => s.cliSessionId === cliId);
+  if (exact) return exact.sessionId;
+  const here = all.filter(s => [s.cwd, s.originCwd].some(c => c && folder && (c === folder || c.startsWith(folder + '/'))));
+  return here.sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0]?.sessionId ?? null;
+}
+
 const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
 
 export function jumpTo(session) {
@@ -44,7 +61,9 @@ export function jumpTo(session) {
     askEditor({ kind: 'focus', id: session.id, ancestors: host.ancestors ?? [],
       tab: host.entrypoint === 'claude-vscode' });
   } else if (host.entrypoint?.startsWith('claude-desktop')) {
-    open('-b', 'com.anthropic.claudefordesktop'); // the app has no link that selects one session
+    const own = claudeAppSession(session.id, session.project);
+    if (own) open(`claude://code/continue?session=${own}&source=desktop_action`);
+    else open('-b', 'com.anthropic.claudefordesktop');
   } else if (codexThreadLink(session)) {
     open('-b', CODEX_APP, codexThreadLink(session));
   } else if (host.bundle && /^[\w.-]+$/.test(host.bundle)) {
@@ -85,7 +104,8 @@ export function launch(kind, { repo = null, claudeOpen = 'terminal', codexOpen =
     if (codexOpen === 'terminal') return inVSCode(repo, fs.existsSync(CODEX_CLI) ? `'${CODEX_CLI}'` : 'codex');
     return open('-b', CODEX_APP, 'codex://threads/new'); // the app picks its own folder
   }
-  if (claudeOpen === 'app') return open('claude://code/new');
+  // The app asks once whether to trust the folder.
+  if (claudeOpen === 'app') return open(`claude://code/new?${repo ? `folder=${encodeURIComponent(repo)}&` : ''}source=desktop_action`);
   return inVSCode(repo, 'claude', claudeOpen === 'tab');
 }
 
