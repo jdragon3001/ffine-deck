@@ -15,8 +15,20 @@ const LONG_PRESS_MS = 800;
 // The "New session" key: a press starts a session (the setup page picks where), a hold opens the setup page.
 const newKeys = new Map(); // context -> { row, column }, rows counted from the top
 const downAt = new Map();
-let newFace = null;
-const newLook = () => (newFace ??= keyImage({ state: 'new', logo: logoFor('claude'), plus: true }));
+const newFaces = new Map(); // background colour -> PNG
+const newColor = () => readConfig().keyColor ?? null;
+const newLook = (bg = newColor()) => {
+  if (!newFaces.has(bg)) newFaces.set(bg, keyImage({ state: 'new', logo: logoFor('claude'), plus: true, bg }));
+  return newFaces.get(bg);
+};
+// The New key follows the all-keys colour set on the setup page.
+let shownColor = null;
+setInterval(() => {
+  const bg = newColor();
+  if (bg === shownColor) return;
+  shownColor = bg;
+  for (const context of newKeys.keys()) deck.setImage(context, newLook(bg));
+}, 1000).unref();
 
 const actions = {
   'com.jacc.claudedeck.session': null, // filled below, once the connection exists

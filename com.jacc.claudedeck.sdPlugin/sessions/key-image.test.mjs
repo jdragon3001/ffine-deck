@@ -39,3 +39,11 @@ test('an idle key dims its logo', () => {
   const idle = decodePng(png(keyImage({ state: 'idle', logo: red })));
   assert.ok(idle.at(72, 50)[0] < 160);
 });
+
+test('a chosen background colours idle and working keys; needs-you and done keep theirs', () => {
+  const at = state => hex(decodePng(png(keyImage({ state, logo: red, bg: '#2244aa' }))).at(72, 4));
+  assert.equal(at('working'), '#2244aa');
+  assert.equal(at('idle'), '#2244aa');
+  assert.equal(at('done'), '#1f9d4f');
+  assert.equal(at('blocked'), '#ff3b47');
+});

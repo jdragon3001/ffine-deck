@@ -1,5 +1,6 @@
 // Pure: draws one key face as a 144px PNG data URL: a state colour, the tool's or repo's logo,
-// a working dot, a needs-you border and a cloud mark. The repo name is the key's title, which the
+// a working dot, a needs-you border and a cloud mark. `bg` ("#rrggbb") replaces the background,
+// except on needs-you and done keys, whose colour is the point. The repo name is the key's title, which the
 // fifine app draws itself, because the D6 shows only plain images (no SVG text or embedded images).
 import { encodePng } from './png.mjs';
 
@@ -13,6 +14,7 @@ const LOOK = {
   more:    { bg: [23, 23, 27],  logo: 0 },
   new:     { bg: [23, 23, 27],  logo: 1 },
 };
+const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const LOGO = { x: 38, y: 16, size: 68 }; // above the title band along the bottom
 
 // Coverage (0..1) of pixel (x, y) by a rounded rectangle, with a 1px soft edge.
@@ -26,8 +28,9 @@ const inCloud = (x, y) => Math.max(inCircle(x, y, 17, 22, 5), inCircle(x, y, 25,
 
 // `logo` is a decoded PNG ({ width, height, at }), drawn scaled into a rounded square.
 // `description` is stored hidden in the PNG (the session's title, for tests and screen readers); it is never drawn.
-export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '' } = {}) {
-  const look = LOOK[state] ?? LOOK.empty;
+export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', bg = null } = {}) {
+  const base = LOOK[state] ?? LOOK.empty;
+  const look = bg && !['blocked', 'done'].includes(state) ? { ...base, bg: hexRgb(bg) } : base;
   const px = Buffer.alloc(SIZE * SIZE * 4);
   const blend = (i, [r, g, b], a) => {
     if (a <= 0) return;

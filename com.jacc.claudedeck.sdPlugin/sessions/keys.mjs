@@ -54,19 +54,21 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       const top = mostUrgent(list, seen);
       const state = top ? shownState(top, seen[top.id]) : 'empty';
       if (result.more?.context === key.context) {
-        faces.set(key.context, { image: face({ state: 'more' }), title: `+${result.more.count} more` });
+        faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null }), title: `+${result.more.count} more` });
       } else if (top) {
         const name = label(top.project, config.nicknames) + (list.length > 1 ? ` ×${list.length}` : '');
         faces.set(key.context, { image: face({ state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
-          logo: [top.tool, projectName(top.project)], description: top.title ?? '' }), title: name });
+          logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) }), title: name });
       } else {
         faces.set(key.context, key.folder
-          ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)] }), title: label(key.folder, config.nicknames) }
+          ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)) }), title: label(key.folder, config.nicknames) }
           : { image: face({ state: 'empty' }), title: '' });
       }
     }
     return { ...result, faces };
   }
+
+  const colorOf = repo => config.colors?.[repo] ?? config.keyColor ?? null;
 
   const drawn = new Map(); // what a face shows -> PNG data URL
   function face({ logo, ...look }) {

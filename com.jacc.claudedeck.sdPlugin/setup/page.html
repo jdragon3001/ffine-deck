@@ -43,8 +43,10 @@
       <option value="fixed">Fixed: new sessions go at the end</option>
       <option value="grouped">Grouped by repo</option>
     </select></div>
+  <div class="row"><span>Key colour <small>The background of every key. A repo's own colour, set below, beats it. Needs-you and done keys keep red and green.</small></span>
+    <span id="key-color" class="logo-actions"></span></div>
 
-  <h2>Repo nicknames</h2>
+  <h2>Repos</h2>
   <section id="nicknames"></section>
 
   <h2>Pinned keys</h2>
@@ -109,6 +111,14 @@
         el('button', { onclick: () => file.click() }, custom ? 'Change logo' : 'Upload logo'),
         custom ? el('button', { onclick: () => sendLogo(repo, null) }, 'Reset') : '');
     }
+    // A colour swatch plus Reset; `fallback` is what shows when this one is unset. Saves `null` on Reset.
+    const DEFAULT_KEY = '#17171b';
+    function colorPicker(value, fallback, onSave) {
+      const input = el('input', { type: 'color', value: value ?? fallback ?? DEFAULT_KEY, title: 'Background colour',
+        onchange: () => onSave(input.value) });
+      return el('span', { className: 'logo-actions' }, input,
+        value ? el('button', { onclick: () => onSave(null) }, 'Reset colour') : '');
+    }
     async function sendLogo(repo, data) {
       const res = await fetch('/api/logo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo, data }) });
       if (!res.ok) alert((await res.json()).error ?? 'Upload failed');
@@ -120,6 +130,7 @@
       const mode = $('new-mode');
       if (document.activeElement !== mode) mode.value = config.newMode ?? 'app';
       mode.onchange = () => save({ newMode: mode.value });
+      fill('key-color', [colorPicker(config.keyColor, null, v => save({ keyColor: v }))]);
       const order = $('order');
       if (document.activeElement !== order) order.value = config.order ?? 'fixed';
       order.onchange = () => save({ order: order.value });
@@ -130,7 +141,8 @@
         .sort((a, b) => (lastActive[b] ?? 0) - (lastActive[a] ?? 0) || a.localeCompare(b));
       fill('nicknames', repos.map(r => el('div', { className: 'row' }, el('span', {}, r),
         textInput(config.nicknames[r] ?? '', 'Nickname', v => save({ nicknames: withKey(config.nicknames, r, v) })),
-        logoPicker(r, Boolean(config.logos?.[r])))),
+        logoPicker(r, Boolean(config.logos?.[r])),
+        colorPicker(config.colors?.[r], config.keyColor, v => save({ colors: withKey(config.colors ?? {}, r, v) })))),
       'No repos yet. They appear when a session starts.');
 
       const folders = el('datalist', { id: 'folders' }, ...[...new Set(sessions.map(s => s.project))].map(p => el('option', { value: p })));

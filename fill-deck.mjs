@@ -11,6 +11,7 @@ const PROFILES = path.join(os.homedir(), 'Library', 'Application Support', 'HotS
 const COLUMNS = 5, ROWS = 3;
 const NEW_AT = `${COLUMNS - 1},0`; // bottom-right
 const OURS = /^com\.jacc\.claudedeck\./;
+const TITLE = { TitleAlignment: 'bottom', FontSize: '12' }; // the same on every key, so names match in size
 
 // The app's action ids look like r2y39n73-1hr5-91oj-f06w-3tj532868eze.
 const actionId = () => {
@@ -18,7 +19,7 @@ const actionId = () => {
   return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
 };
 const action = (uuid, name, image) => ({
-  ActionID: actionId(), Controller: '', Name: name, Settings: {}, State: 0, States: [{ Image: image, TitleAlignment: 'bottom', FontSize: '11' }], UUID: uuid,
+  ActionID: actionId(), Controller: '', Name: name, Settings: {}, State: 0, States: [{ Image: image, ...TITLE }], UUID: uuid,
 });
 
 let changed = 0;
@@ -36,7 +37,13 @@ for (const dir of fs.existsSync(PROFILES) ? fs.readdirSync(PROFILES) : []) {
       const [uuid, name, image] = at === NEW_AT
         ? ['com.jacc.claudedeck.new', 'New session', 'images/new']
         : ['com.jacc.claudedeck.session', 'Agent session', 'images/session'];
-      if (actions[at]?.UUID === uuid) continue;
+      if (actions[at]?.UUID === uuid) {
+        const states = actions[at].States?.length ? actions[at].States : [{ Image: image }];
+        if (states.every(st => st.TitleAlignment === TITLE.TitleAlignment && st.FontSize === TITLE.FontSize)) continue;
+        actions[at] = { ...actions[at], States: states.map(st => ({ ...st, ...TITLE })) };
+        added++;
+        continue;
+      }
       actions[at] = action(uuid, name, image);
       added++;
     }

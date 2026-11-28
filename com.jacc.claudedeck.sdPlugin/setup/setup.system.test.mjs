@@ -149,7 +149,7 @@ test('pressing an ordinary session key opens nothing', () =>
 test('every config field refuses a wrong shape and an unknown field, and writes nothing', () =>
   withDeck({ autoKeys: 1 }, async deck => {
     for (const bad of [{ pins: { k0: 5 } }, { pins: ['x'] }, { hidden: 'a' }, { hiddenDevices: [null] }, { off: {} },
-      { nicknames: { a: 1 } }, { colour: 'red' }, null, []]) {
+      { nicknames: { a: 1 } }, { colour: 'red' }, { keyColor: 'red' }, { colors: { a: '#12345' } }, null, []]) {
       assert.equal((await set(deck, bad)).status, 400, JSON.stringify(bad));
     }
     assert.equal((await deck.api('/api/remove', { body: { id: '' } })).status, 400);
