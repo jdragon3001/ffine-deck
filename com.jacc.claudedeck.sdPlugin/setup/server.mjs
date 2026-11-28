@@ -70,7 +70,7 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return res.end(fs.readFileSync(APP));
     }
     // Logo thumbnails for the page: the defaults and uploaded repo logos, by file name only.
-    const logo = method === 'GET' && /^\/logos\/([\w.-]+\.png)$/.exec(url);
+    const logo = method === 'GET' && /^\/logos\/([\w.-]+\.png)(\?v=\d+)?$/.exec(url); // ?v= busts the cache after an upload
     if (logo) {
       const file = path.join(LOGO_DIR, logo[1]);
       if (!fs.existsSync(file)) return json(res, 404, { error: 'not found' });

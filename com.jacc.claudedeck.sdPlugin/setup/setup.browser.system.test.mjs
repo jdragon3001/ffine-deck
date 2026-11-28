@@ -145,3 +145,12 @@ test('an SVG uploaded as a repo logo is drawn into a PNG and shows on the key', 
     await deck.until(red, 'the red SVG logo on the key');
     await row.getByRole('button', { name: 'Change logo' }).waitFor();
   }));
+
+test('a repo logo thumbnail loads on the page, with or without its cache-busting stamp', () =>
+  withPage({ autoKeys: 1, sessions: [record('a', { project: '/code/payments', title: 'TASKA' })] }, async (page, deck) => {
+    await page.locator('#nicknames .row', { hasText: 'payments' }).waitFor();
+    for (const url of ['/logos/default-claude.png', '/logos/default-claude.png?v=123']) {
+      const res = await page.request.get(new URL(url, deck.setupUrl).href);
+      assert.equal(res.headers()['content-type'], 'image/png', url);
+    }
+  }));
