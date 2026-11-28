@@ -41,7 +41,7 @@ const actions = {
       const held = Date.now() - (downAt.get(context) ?? Date.now());
       downAt.delete(context);
       if (held >= LONG_PRESS_MS) openUrl(setupUrl);
-      else startNew(kindOf(context), { setupUrl });
+      else startNew(kindOf(context), { setupUrl, context });
     },
   },
   'com.jacc.claudedeck.setup': {
@@ -64,6 +64,6 @@ function preview() {
 
 serveSetup({ port: setupPort, preview,
   keys: () => [...sessionKeys.list(), ...[...newKeys].map(([context, k]) => ({ context, ...k, folder: '', action: 'new' }))],
-  launch: (kind, repo) => startNew(kind, { repo, setupUrl }) });
+  launch: (kind, repo, open) => startNew(kind, { repo, open, setupUrl }) });
 // DECK_SOURCES (JSON) overrides the source options in tests: { claudeBase, token, codexBin }.
 startSources(JSON.parse(process.env.DECK_SOURCES ?? '{}')); // cloud Claude and Codex sessions, polled into the same session store

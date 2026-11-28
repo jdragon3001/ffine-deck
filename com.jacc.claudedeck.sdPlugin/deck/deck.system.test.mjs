@@ -198,3 +198,12 @@ test('a ChatGPT chat key brings the ChatGPT app forward and searches for the cha
     await deck.until(() => deck.opened().some(l => l.includes('Reading BC Odds')), 'the search for its title');
     assert.ok(deck.opened().includes('-b com.openai.codex'), 'the app brought forward');
   }));
+
+test('a Claude Code New key set to choose a repo opens the picker on Claude Code; set to start fresh, it starts where the key says', () =>
+  withDeck({ autoKeys: 2, config: { launchers: { k0: 'claude-code', k1: 'claude-code' }, launchPick: { k0: true }, launchOpen: { k1: 'app' } } }, async deck => {
+    await deck.until(() => deck.texts('k0').includes('Claude Code') && deck.texts('k1').includes('Claude Code'), 'the New keys');
+    await deck.press('k0');
+    await deck.until(() => deck.opened().some(l => /\/new\?kind=claude-code$/.test(l)), 'the picker, on Claude Code');
+    await deck.press('k1');
+    await deck.until(() => deck.opened().includes('claude://code/new?source=desktop_action'), 'a new session in the Claude app');
+  }));

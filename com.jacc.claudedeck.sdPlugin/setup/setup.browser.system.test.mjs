@@ -203,3 +203,18 @@ test('a key is made a New key from its panel, and back to showing sessions', () 
     await page.locator('#key-panel select[name=role]').selectOption('sessions');
     await deck.until(() => !deck.texts('k1').includes('ChatGPT'), 'back to a session key');
   }));
+
+test('the picker opened from a Codex key asks only for the repo, and starts Codex where that key says', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-'));
+  return withPage({ autoKeys: 1, sessions: [record('a', { project: repo, title: 'TASKA' })] }, async (page, deck) => {
+    await page.goto(new URL('new?kind=codex&open=terminal', deck.setupUrl).href);
+    await page.getByRole('heading', { name: 'New Codex session' }).waitFor();
+    assert.equal(await page.getByRole('radiogroup', { name: 'What to start' }).count(), 0, 'no choice of kind');
+    await page.getByRole('option', { name: new RegExp(path.basename(repo)) }).click();
+    await page.getByRole('button', { name: /Start/ }).click();
+    await deck.until(() => fs.existsSync(path.join(deck.deckDir, 'focus.json')), 'the companion asked');
+    const ask = JSON.parse(fs.readFileSync(path.join(deck.deckDir, 'focus.json'), 'utf8'));
+    assert.equal(ask.folder, repo);
+    assert.match(ask.command, /codex/);
+  });
+});

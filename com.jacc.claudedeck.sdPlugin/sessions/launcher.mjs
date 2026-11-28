@@ -5,7 +5,6 @@ import { readConfig } from './store.mjs';
 import { launch } from './jump.mjs';
 import { keyImage } from './key-image.mjs';
 import { logoFor } from './logos.mjs';
-import { decodePng } from './png.mjs';
 
 // kind -> [the tool whose logo it shows, the key's title]
 export const NEW_LOOK = {
@@ -16,10 +15,36 @@ export const NEW_LOOK = {
   'chatgpt-chat': ['chatgpt', 'ChatGPT'],
 };
 
-// "Ask me each time" can start anything, so it shows the Agent Deck logo rather than one app's.
-const DECK_LOGO = new URL('../images/plugin@2x.png', import.meta.url);
-let deckLogo;
-const logoOf = kind => (kind === 'ask' ? (deckLogo ??= decodePng(fs.readFileSync(DECK_LOGO))) : logoFor(NEW_LOOK[kind]?.[0] ?? 'claude'));
+// "Ask me each time" can start anything, so it shows a little pixel robot rather than one app's logo.
+const BOT = [
+  '.......aa.......',
+  '.......ss.......',
+  '..dddddddddddd..',
+  '.dhhhhhhhhhhhhd.',
+  'gdhhhhhhhhhhhhdg',
+  'gdhheeehheeehhdg',
+  'gdhhepehhepehhdg',
+  '.dhhhhhhhhhhhhd.',
+  '.dhhhmmmmmmhhhd.',
+  '.dhhhhhhhhhhhhd.',
+  '..dddddddddddd..',
+  '....dbbbbbbd....',
+  '..dbbbbbbbbbbd..',
+  '..dbbbccbbbbbd..',
+  '..dddddddddddd..',
+  '................',
+];
+const BOT_COLORS = { a: [47, 211, 107], s: [138, 143, 152], d: [30, 33, 64], h: [108, 120, 232], g: [108, 120, 232],
+  e: [255, 255, 255], p: [30, 33, 64], m: [47, 211, 107], b: [139, 92, 246], c: [242, 201, 76] };
+const bot = (() => {
+  const px = Buffer.alloc(16 * 16 * 4);
+  BOT.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (!BOT_COLORS[ch]) return;
+    px.set([...BOT_COLORS[ch], 255], (y * 16 + x) * 4);
+  }));
+  return { width: 16, height: 16, px, at: (x, y) => [...px.subarray((y * 16 + x) * 4, (y * 16 + x) * 4 + 4)] };
+})();
+const logoOf = kind => (kind === 'ask' ? bot : logoFor(NEW_LOOK[kind]?.[0] ?? 'claude'));
 
 const faces = new Map(); // kind + colour -> PNG
 export function newFace(kind, bg = null) {
@@ -37,9 +62,17 @@ export function openPicker(url) {
   execFile(OPENER, args, () => {});
 }
 
-// What pressing a New key of `kind` does; `repo` comes from the picker.
-export function startNew(kind, { repo = null, setupUrl } = {}) {
-  if (kind === 'ask') return openPicker(new URL('new', setupUrl).href);
+// What pressing a New key does. `context` is the key, for its own settings: whether a Claude Code or
+// Codex key asks which repo (launchPick), and where it opens (launchOpen). `repo` and `open` come from the picker.
+export function startNew(kind, { repo = null, open = null, context = null, setupUrl } = {}) {
   const c = readConfig();
-  launch(kind, { repo, claudeOpen: c.claudeOpen ?? c.newMode ?? 'terminal', codexOpen: c.codexOpen ?? 'app' });
+  const keyOpen = open ?? (context ? c.launchOpen?.[context] : null);
+  if (kind === 'ask' || (!repo && context && c.launchPick?.[context] && (kind === 'claude-code' || kind === 'codex'))) {
+    const url = new URL('new', setupUrl);
+    if (kind !== 'ask') url.searchParams.set('kind', kind);
+    if (keyOpen) url.searchParams.set('open', keyOpen);
+    return openPicker(url.href);
+  }
+  launch(kind, { repo, claudeOpen: kind === 'claude-code' && keyOpen ? keyOpen : c.claudeOpen ?? c.newMode ?? 'terminal',
+    codexOpen: kind === 'codex' && keyOpen && keyOpen !== 'tab' ? keyOpen : c.codexOpen ?? 'app' });
 }

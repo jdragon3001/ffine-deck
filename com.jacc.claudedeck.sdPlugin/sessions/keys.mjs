@@ -180,7 +180,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       const hold = holds.get(context);
       if (hold) { clearInterval(hold.timer); holds.delete(context); painted.delete(context); paint(); }
       if (hold?.done) return; // already hidden while held
-      if (launcherOf(context)) return held >= LONG_PRESS_MS ? openUrl(setupUrl) : startNew(launcherOf(context), { setupUrl });
+      if (launcherOf(context)) return held >= LONG_PRESS_MS ? openUrl(setupUrl) : startNew(launcherOf(context), { setupUrl, context });
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }

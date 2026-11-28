@@ -79,7 +79,8 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       return json(res, 403, { error: 'forbidden' });
     }
     const { method, url } = req;
-    if (method === 'GET' && (url === '/' || url === '/new')) { // /new is the New key's picker
+    const page = url.split('?')[0];
+    if (method === 'GET' && (page === '/' || page === '/new')) { // /new is the New key's picker (?kind=, ?open= preset it)
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fs.readFileSync(PAGE));
     }
@@ -113,7 +114,8 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
       if (url === '/api/launch') {
         if (!LAUNCH_KINDS.includes(body?.kind)) throw new Error('unknown kind');
         if (body.repo != null && !knownRepos().includes(body.repo)) throw new Error('unknown repo');
-        launch(body.kind, body.repo ?? null);
+        if (body.open != null && !['terminal', 'tab', 'app'].includes(body.open)) throw new Error('unknown place to open');
+        launch(body.kind, body.repo ?? null, body.open ?? null);
       } else if (url === '/api/logo') setLogo(body);
       else if (url === '/api/config') setConfig(body);
       else if (typeof body?.id === 'string' && /^[\w-]{1,100}$/.test(body.id)) removeSession(body.id);

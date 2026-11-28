@@ -185,11 +185,30 @@ const NEW_HELP = {
 function KeyRole({ context, config, save, newAction }) {
   if (!context) return null;
   const value = config.launchers?.[context] ?? (newAction ? 'ask' : 'sessions');
-  return <label className="field"><span>This key</span>
-    <select name="role" value={value} onChange={e => save({ launchers: withKey(config.launchers ?? {}, context, e.target.value === 'sessions' ? null : e.target.value) })}>
-      {!newAction && <option value="sessions">Shows a session</option>}
-      {NEW_KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-    </select></label>;
+  const code = value === 'claude-code' || value === 'codex';
+  const pick = Boolean(config.launchPick?.[context]);
+  const places = value === 'codex' ? [['app', 'Codex app'], ['terminal', 'VS Code terminal']]
+    : [['terminal', 'VS Code terminal'], ['tab', 'VS Code Claude chat panel'], ['app', 'Claude app']];
+  const fallback = value === 'codex' ? (config.codexOpen ?? 'app') : (config.claudeOpen ?? config.newMode ?? 'terminal');
+  return <>
+    <label className="field"><span>This key</span>
+      <select name="role" value={value} onChange={e => save({ launchers: withKey(config.launchers ?? {}, context, e.target.value === 'sessions' ? null : e.target.value) })}>
+        {!newAction && <option value="sessions">Shows a session</option>}
+        {NEW_KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+      </select></label>
+    {code && <div className="field"><span>Each press</span>
+      <div className="segmented" role="radiogroup" aria-label="Each press">
+        {[[false, 'Start fresh'], [true, 'Choose a repo']].map(([v, label]) =>
+          <button key={label} role="radio" aria-checked={pick === v} className={pick === v ? 'on' : ''}
+            onClick={() => save({ launchPick: { ...(config.launchPick ?? {}), [context]: v || undefined } })}>{label}</button>)}
+      </div>
+      <small>{pick ? 'Opens the picker on your repos.' : 'Starts a new session with no repo.'}</small></div>}
+    {code && <label className="field"><span>Opens in</span>
+      <select name="open" value={config.launchOpen?.[context] ?? ''} onChange={e => save({ launchOpen: withKey(config.launchOpen ?? {}, context, e.target.value || null) })}>
+        <option value="">Same as the setting ({places.find(([v]) => v === fallback)?.[1] ?? fallback})</option>
+        {places.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+      </select></label>}
+  </>;
 }
 
 // The key picked in the deck picture: what it shows, its pin, and the repo behind it.
@@ -357,7 +376,7 @@ function App() {
             <small>Where a new Claude Code session starts, from a New key or the picker.</small></span>
             <select id="claude-open" value={config.claudeOpen ?? config.newMode ?? 'terminal'} onChange={e => save({ claudeOpen: e.target.value })}>
               <option value="terminal">VS Code terminal</option>
-              <option value="tab">VS Code Claude tab</option>
+              <option value="tab">VS Code Claude chat panel</option>
               <option value="app">Claude app</option>
             </select></div>
           <div className="row"><span className="grow"><span className="name">Codex opens in</span>
@@ -445,11 +464,14 @@ createRoot(document.getElementById('root')).render(location.pathname === '/new' 
 // The New key's picker (/new), shown in a small window: what to start, and for Claude Code or Codex in a
 // VS Code terminal or tab, which repo. Arrow keys and Enter work; Escape closes it.
 const KINDS = [['claude-code', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['claude-chat', 'Claude chat', 'claude'], ['chatgpt-chat', 'ChatGPT chat', 'chatgpt']];
-const OPENS = { terminal: 'a VS Code terminal', tab: 'a VS Code Claude tab', app: 'the app' };
+const OPENS = { terminal: 'a VS Code terminal', tab: 'the VS Code Claude chat panel', app: 'the app' };
 function Picker() {
   const [repos, setRepos] = useState(null);
   const [config, setConfig] = useState({});
-  const [kind, setKind] = useState('claude-code');
+  const params = new URLSearchParams(location.search);
+  const preset = KINDS.some(([v]) => v === params.get('kind')) ? params.get('kind') : null; // a key set to one kind
+  const openParam = ['terminal', 'tab', 'app'].includes(params.get('open')) ? params.get('open') : null;
+  const [kind, setKind] = useState(preset ?? 'claude-code');
   const [pick, setPick] = useState(0); // index into the repo choices; 0 is "No repo"
   const [filter, setFilter] = useState('');
   const [done, setDone] = useState(false);
@@ -457,14 +479,15 @@ function Picker() {
     fetch('/api/repos').then(r => r.json()).then(j => { setRepos(j.repos); if (j.repos.length) setPick(1); });
     fetch('/api/state').then(r => r.json()).then(j => setConfig(j.config));
   }, []);
-  const opensIn = kind === 'claude-code' ? (config.claudeOpen ?? config.newMode ?? 'terminal') : kind === 'codex' ? (config.codexOpen ?? 'app') : null;
+  const opensIn = kind === 'claude-code' ? (openParam ?? config.claudeOpen ?? config.newMode ?? 'terminal')
+    : kind === 'codex' ? (openParam && openParam !== 'tab' ? openParam : config.codexOpen ?? 'app') : null;
   // Claude Code and Codex take the repo wherever they open (the Claude app asks once to trust it).
   const wantsRepo = kind === 'claude-code' || kind === 'codex';
   const shown = (repos ?? []).filter(r => r.toLowerCase().includes(filter.toLowerCase()));
   const choices = [null, ...shown];
   const start = async (repo = choices[pick] ?? null) => {
     setDone(true);
-    await post('/api/launch', { kind, repo: wantsRepo ? repo : null });
+    await post('/api/launch', { kind, repo: wantsRepo ? repo : null, open: openParam });
     window.close();
   };
   useEffect(() => {
@@ -473,7 +496,7 @@ function Picker() {
       else if (e.key === 'Enter') { e.preventDefault(); start(); }
       else if (wantsRepo && e.key === 'ArrowDown') { e.preventDefault(); setPick(p => Math.min(p + 1, choices.length - 1)); }
       else if (wantsRepo && e.key === 'ArrowUp') { e.preventDefault(); setPick(p => Math.max(p - 1, 0)); }
-      else if (/^[1-4]$/.test(e.key) && document.activeElement?.tagName !== 'INPUT') setKind(KINDS[Number(e.key) - 1][0]);
+      else if (!preset && /^[1-4]$/.test(e.key) && document.activeElement?.tagName !== 'INPUT') setKind(KINDS[Number(e.key) - 1][0]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -481,12 +504,12 @@ function Picker() {
   const repoName = r => r.split('/').filter(Boolean).pop();
   if (done) return <div className="picker"><p className="muted picker-done">Starting…</p></div>;
   return <div className="picker">
-    <header className="picker-head"><img src="/logo.svg" alt="" /><h1>Start something new</h1></header>
-    <div className="kinds" role="radiogroup" aria-label="What to start">
+    <header className="picker-head"><img src="/logo.svg" alt="" /><h1>{preset ? `New ${KINDS.find(([v]) => v === preset)[1]} session` : 'Start something new'}</h1></header>
+    {!preset && <div className="kinds" role="radiogroup" aria-label="What to start">
       {KINDS.map(([v, label, tool], i) => <button key={v} role="radio" aria-checked={kind === v} className={`kind${kind === v ? ' on' : ''}`} onClick={() => setKind(v)}>
         <img src={`/logos/default-${tool}.png`} alt="" onError={e => { if (!e.currentTarget.dataset.fell) { e.currentTarget.dataset.fell = '1'; e.currentTarget.src = '/logo.svg'; } }} />
         <span>{label}</span><kbd>{i + 1}</kbd></button>)}
-    </div>
+    </div>}
     {wantsRepo ? <>
       <div className="picker-label">Repo</div>
       {(repos?.length ?? 0) > 6 && <input type="text" className="picker-filter" placeholder="Filter repos" value={filter}

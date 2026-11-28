@@ -40,6 +40,8 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 //   hidden: [session ids]            hiddenDevices: [device names]    off: ["tool:where"] sources turned off
 //   nicknames: { repoName: "Nickname" }   pins: { key context: folder } a pin beats the key's own folder
 //   launchers: { key context: kind } a key that starts something new: ask (the picker) | claude-code | codex | claude-chat | chatgpt-chat
+//   launchPick: { key context: true } a Claude Code or Codex New key that asks which repo each time
+//   launchOpen: { key context: terminal | tab | app } where that key opens it, beating claudeOpen / codexOpen
 //   claudeOpen: terminal | tab | app   codexOpen: app | terminal   where Claude Code and Codex start
 //   on: ["claude:chat", "chatgpt:chat"] sources that are off until turned on   leave: { "tool:where": rule }
 //   names: { session id: "Key name" } beats the repo nickname   emptyColor: "#rrggbb" every empty key
@@ -51,7 +53,8 @@ const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const LEAVE_RULES = ['press', 'press-15', 'press-1h', 'clear'];
 export const NEW_KINDS = ['ask', 'claude-code', 'codex', 'claude-chat', 'chatgpt-chat'];
-const CONFIG_FIELDS = { launchers: v => isMap(v) && Object.values(v).every(k => NEW_KINDS.includes(k)),
+const CONFIG_FIELDS = { launchPick: v => isMap(v, true) && Object.values(v).every(x => x === true),
+  launchOpen: v => isMap(v) && Object.values(v).every(x => ['terminal', 'tab', 'app'].includes(x)), launchers: v => isMap(v) && Object.values(v).every(k => NEW_KINDS.includes(k)),
   claudeOpen: v => ['terminal', 'tab', 'app'].includes(v), codexOpen: v => ['app', 'terminal'].includes(v), on: isList, onAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), leave: v => isMap(v) && Object.values(v).every(r => LEAVE_RULES.includes(r)), names: isMap, emptyColor: v => v === null || isColor(v), emptyColors: v => isMap(v) && Object.values(v).every(isColor), headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 
 export function readConfig() {
