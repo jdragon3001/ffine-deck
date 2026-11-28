@@ -44,11 +44,11 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-const CONFIG_FIELDS = { headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
+const CONFIG_FIELDS = { headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 
 export function readConfig() {
   const c = readJson(CONFIG_FILE) ?? {};
-  return { ...c, hidden: c.hidden ?? [], hiddenDevices: c.hiddenDevices ?? [], off: c.off ?? [],
+  return { ...c, hidden: c.hidden ?? [], hiddenAt: c.hiddenAt ?? {}, hiddenDevices: c.hiddenDevices ?? [], off: c.off ?? [],
     nicknames: c.nicknames ?? {}, pins: c.pins ?? {}, logos: c.logos ?? {} };
 }
 
@@ -57,7 +57,13 @@ export function setConfig(patch) {
   if (!isMap(patch, true)) throw new Error('invalid config: not an object');
   const bad = Object.entries(patch).filter(([k, v]) => !CONFIG_FIELDS[k]?.(v)).map(([k]) => k);
   if (bad.length) throw new Error(`invalid config fields: ${bad.join(', ')}`);
-  writeJson(CONFIG_FILE, { ...readConfig(), ...patch });
+  const old = readConfig();
+  const next = { ...old, ...patch };
+  // When each session was hidden, so a new prompt sent to it afterwards can bring it back.
+  if (patch.hidden) {
+    next.hiddenAt = Object.fromEntries(patch.hidden.map(id => [id, old.hidden.includes(id) ? old.hiddenAt[id] ?? 0 : Date.now()]));
+  }
+  writeJson(CONFIG_FILE, next);
 }
 
 export function hideSession(id) {

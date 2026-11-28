@@ -72,6 +72,7 @@ test('holding a key for a second hides that session; the session after it moves 
     await deck.press('k0', 1000);
     await deck.until(() => !shows(deck, 'AAA'), 'the held session to leave');
     assert.deepEqual(deck.config().hidden, ['a']);
+    assert.ok(Number.isFinite(deck.config().hiddenAt.a), 'when it was hidden is kept');
     await deck.until(() => deck.texts('k0').includes('BBB'), 'BBB to move back to the first key');
   }));
 

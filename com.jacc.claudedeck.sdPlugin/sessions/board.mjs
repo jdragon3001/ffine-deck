@@ -20,11 +20,12 @@ export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(
 
 // The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
 // (off holds "tool:where", e.g. "codex:cloud"), not too quiet, and not headless unless `headless` is on.
+// A hidden session comes back once the person sends it a new prompt (promptedAt after hiddenAt).
 // `seen` maps session id -> time its key was last pressed.
-export function visible(sessions, { now, seen = {}, hidden = [], hiddenDevices = [], off = [], headless = false }) {
+export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], headless = false }) {
   return sessions.filter(s => {
     const quiet = now - s.updatedAt;
-    return (headless || !isHeadless(s)) && !hidden.includes(s.id) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
+    return (headless || !isHeadless(s)) && !(hidden.includes(s.id) && !((s.promptedAt ?? 0) > (hiddenAt[s.id] ?? Infinity))) && !hiddenDevices.includes(s.device) && !off.includes(`${s.tool}:${s.where}`) && quiet <= QUIET_LIMIT && !(seen[s.id] && now - Math.max(seen[s.id], s.updatedAt) > PRESSED_LIMIT);
   });
 }
 

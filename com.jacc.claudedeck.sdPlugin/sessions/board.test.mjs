@@ -27,6 +27,14 @@ test('headless sessions (claude -p, the Agent SDK) are hidden unless turned on; 
   assert.equal(visible(list, { now, headless: true }).length, 6);
 });
 
+test('a hidden session comes back when the person sends it a new prompt, not on its own activity', () => {
+  const hiddenAt = { a: now - H };
+  const opts = { now, hidden: ['a'], hiddenAt };
+  assert.deepEqual(visible([s('a', 'working', 0, { promptedAt: now - 2 * H })], opts), [], 'still busy with the old prompt: stays hidden');
+  assert.equal(visible([s('a', 'working', 0, { promptedAt: now - 60e3 })], opts).length, 1, 'a prompt after hiding brings it back');
+  assert.deepEqual(visible([s('a', 'working', 0, { promptedAt: now })], { now, hidden: ['a'] }), [], 'hidden with no time stays hidden');
+});
+
 test('hidden ids never show', () => {
   assert.deepEqual(visible([s('a', 'idle'), s('b', 'idle')], { now, hidden: ['a'] }).map(x => x.id), ['b']);
 });

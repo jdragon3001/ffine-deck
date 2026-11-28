@@ -92,7 +92,8 @@ function main() {
   writeSession({
     id, tool: TOOL, where: 'local', device: os.hostname(),
     project: old.project ?? mainRepo(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()),
-    title, state, turn, startedAt: old.startedAt ?? now, updatedAt: touch ? now : old.updatedAt ?? now, jump, ...(pid ? { pid } : {}),
+    title, state, turn, promptedAt: input.hook_event_name === 'UserPromptSubmit' && turn === 'user' ? now : old.promptedAt,
+    startedAt: old.startedAt ?? now, updatedAt: touch ? now : old.updatedAt ?? now, jump, ...(pid ? { pid } : {}),
   });
 }
 
