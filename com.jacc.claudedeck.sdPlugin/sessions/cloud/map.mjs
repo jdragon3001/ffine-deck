@@ -4,13 +4,16 @@
 
 const CLOUD_DEVICE = 'cloud'; // neither provider names the device that started a session: see sources.mjs
 
+// Red means stuck on you mid-turn (a permission or a question tool), as for a local session. A finished
+// turn waiting for your next message is done, even when the API files it as blocked / need_input:
+// that only says the reply ended by asking something, which a local session would show as done too.
 export function claudeState(s) {
   const asked = s.external_metadata?.post_turn_summary?.status_category;
   if (s.status === 'archived') return 'done';
   if (s.status === 'failed' || s.status_bucket === 'failed') return 'blocked';
-  if (s.worker_status === 'requires_action' || asked === 'need_input') return 'blocked';
+  if (s.worker_status === 'requires_action') return 'blocked';
   if (s.worker_status === 'running') return 'working';
-  if (s.status_bucket === 'completed' || s.status_bucket === 'review_ready') return 'done';
+  if (['completed', 'review_ready', 'blocked'].includes(s.status_bucket) || asked === 'need_input') return 'done';
   if (s.worker_status === undefined || s.worker_status === 'WORKER_STATUS_UNSPECIFIED') return 'working';
   return 'idle';
 }

@@ -23,7 +23,9 @@ test('Claude: archived is done whatever its last turn asked; a failed or waiting
   assert.equal(claudeState(s({ status: 'archived', external_metadata: { post_turn_summary: { status_category: 'need_input' } } })), 'done');
   assert.equal(claudeState(s({ status_bucket: 'failed' })), 'blocked');
   assert.equal(claudeState(s({ worker_status: 'requires_action' })), 'blocked');
-  assert.equal(claudeState(s({ external_metadata: { post_turn_summary: { status_category: 'need_input' } } })), 'blocked');
+  // a finished turn that ends by asking you something is done (green), not stuck (red)
+  assert.equal(claudeState(s({ worker_status: 'idle', external_metadata: { post_turn_summary: { status_category: 'need_input' } } })), 'done');
+  assert.equal(claudeState(s({ status: 'active', status_bucket: 'blocked', worker_status: 'idle' })), 'done');
   assert.equal(claudeState(s({ worker_status: 'running' })), 'working');
   assert.equal(claudeState(s({ worker_status: 'WORKER_STATUS_UNSPECIFIED' })), 'working');
   assert.equal(claudeState(s({ status_bucket: 'review_ready' })), 'done');
