@@ -23,6 +23,12 @@ const CLAUDE_APP = process.env.DECK_CLAUDE_APP ?? '/Applications/Claude.app';
 export const cloudLink = (url, hasApp = fs.existsSync(CLAUDE_APP)) =>
   hasApp && /^https:\/\/claude\.ai\//.test(url) ? url.replace(/^https:\/\//, 'claude://') : url;
 
+// The Codex app opens one conversation from codex://threads/<id>; a local Codex session's id is that thread id.
+const CODEX_APP = 'com.openai.codex';
+export const codexThreadLink = session =>
+  session.tool === 'codex' && session.jump?.bundle === CODEX_APP && /^[0-9a-f-]{36}$/i.test(session.id)
+    ? `codex://threads/${session.id}` : null;
+
 const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
 
 export function jumpTo(session) {
@@ -34,6 +40,8 @@ export function jumpTo(session) {
       tab: host.entrypoint === 'claude-vscode' });
   } else if (host.entrypoint?.startsWith('claude-desktop')) {
     open('-b', 'com.anthropic.claudefordesktop'); // the app has no link that selects one session
+  } else if (codexThreadLink(session)) {
+    open('-b', CODEX_APP, codexThreadLink(session));
   } else if (host.bundle && /^[\w.-]+$/.test(host.bundle)) {
     open('-b', host.bundle); // the desktop app or a plain terminal: bring the app forward
   }
