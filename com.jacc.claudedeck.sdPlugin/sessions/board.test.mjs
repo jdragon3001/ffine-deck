@@ -120,15 +120,18 @@ test('label is the nickname for the repo, else the repo name', () => {
   assert.equal(label('acme/cosmos', {}), 'cosmos');
 });
 
-test('each source has its own leave rule: on press, an hour after a press, or after N idle minutes', () => {
-  const a = s('a', 'done', 0.1, { tool: 'claude', where: 'local' }); // last active 6 minutes ago
-  const pressed = { a: now - 60e3 };
-  const ids = opts => visible([a], { now, ...opts }).map(x => x.id);
-  assert.deepEqual(ids({ seen: pressed }), ['a'], 'default for Claude Code: stays an hour after the press');
-  assert.deepEqual(ids({ seen: pressed, leave: { 'claude:local': 'press' } }), [], 'leaves as soon as pressed');
-  assert.deepEqual(ids({ leave: { 'claude:local': 'idle-15' } }), ['a'], '6 minutes idle is under 15');
-  assert.deepEqual(ids({ leave: { 'claude:local': 'idle-15' }, now: now + 10 * 60e3 }), [], '16 minutes idle is over 15');
-  assert.deepEqual(ids({ seen: pressed, leave: { 'claude:local': 'idle-60' } }), ['a'], 'an idle rule ignores presses');
+test('leave rules: never while working; the clock starts at a press once done; "clear" never leaves on its own', () => {
+  const done = s('a', 'done', 0.1, { tool: 'claude', where: 'local' }); // finished 6 minutes ago
+  const ids = (list, opts) => visible(list, { now, ...opts }).map(x => x.id);
+  const rule = r => ({ leave: { 'claude:local': r } });
+  assert.deepEqual(ids([done], { seen: { a: now - 60e3 }, ...rule('press') }), [], 'pressed once done: gone');
+  assert.deepEqual(ids([done], { seen: { a: now - 60e3 }, ...rule('press-15') }), ['a'], '1 minute after the press: still there');
+  assert.deepEqual(ids([done], { seen: { a: now - 16 * 60e3 }, ...rule('press-15') }), ['a'], 'a press before it finished does not start the clock');
+  assert.deepEqual(ids([{ ...done, updatedAt: now - 20 * 60e3 }], { seen: { a: now - 16 * 60e3 }, ...rule('press-15') }), [], '16 minutes after a press once done: gone');
+  assert.deepEqual(ids([done], rule('press-15')), ['a'], 'never pressed: waits for a press');
+  assert.deepEqual(ids([s('w', 'working', 30, { tool: 'claude', where: 'local' })], { seen: { w: now }, ...rule('press') }), ['w'], 'working, pressed, 30 hours quiet: stays');
+  assert.deepEqual(ids([s('c', 'done', 30, { tool: 'claude', where: 'local' })], rule('clear')), ['c'], 'clear: 30 hours quiet and still there');
+  assert.deepEqual(ids([s('c', 'done', 30, { tool: 'claude', where: 'local' })], rule('press-1h')), [], 'never pressed, 30 hours quiet: the safety net');
 });
 
 test('chats show only once their source is on, only from then, and leave when pressed', () => {

@@ -18,26 +18,25 @@ const byUrgency = seen => (a, b) =>
 
 export const mostUrgent = (sessions, seen = {}) => [...sessions].sort(byUrgency(seen))[0] ?? null;
 
-// When a key leaves, per source ("tool:where"): 'press' as soon as it is pressed after its last activity,
-// 'press-1h' an hour after the press or its last activity (whichever is later), 'idle-N' after N minutes
-// with no activity, presses aside. Chats leave on a press by default, everything else an hour after one.
-// Every key also leaves after QUIET_LIMIT with no activity.
+// When a key leaves, per source ("tool:where"). A key never leaves while it is working or waiting on the
+// person, and its clock starts only at a press made once it is done (new activity after a press waits for
+// a new press): 'press' leaves on that press, 'press-15' and 'press-1h' that long after, 'clear' only
+// when the person clears it (a long press, or Hide on the setup page). Under the press rules a done key
+// never pressed still leaves after QUIET_LIMIT with no activity, so old sessions do not pile up.
 export const OPT_IN = ['claude:chat', 'chatgpt:chat']; // off until turned on in the setup page
-export const leaveRule = (src, leave = {}) => leave[src] ?? (src.endsWith(':chat') ? 'press' : 'press-1h');
+const RULE_MS = { press: 0, 'press-15': 15 * 60e3, 'press-1h': PRESSED_LIMIT };
+export const leaveRule = (src, leave = {}) => (leave[src] in RULE_MS || leave[src] === 'clear' ? leave[src]
+  : src.endsWith(':chat') ? 'press' : 'press-1h');
 function stays(s, rule, now, pressed) {
-  const quiet = now - s.updatedAt;
-  if (quiet > QUIET_LIMIT) return false;
-  if (rule.startsWith('idle-')) return quiet <= Number(rule.slice(5)) * 60e3;
-  if (!pressed) return true;
-  // Pressed while still answering (or waiting on you), it stays; a press once it is done removes it.
-  if (rule === 'press') return pressed < s.updatedAt || s.state === 'working' || s.state === 'blocked';
-  return now - Math.max(pressed, s.updatedAt) <= PRESSED_LIMIT;
+  if (rule === 'clear' || s.state === 'working' || s.state === 'blocked') return true;
+  // Not pressed since its last activity: it waits for a press (a safety net of QUIET_LIMIT aside).
+  if (!pressed || pressed < s.updatedAt) return now - s.updatedAt <= QUIET_LIMIT;
+  return now - pressed < RULE_MS[rule];
 }
 
 // The sessions that stay on the deck: not hidden, not on a hidden device, not from a source turned off
 // (off holds "tool:where", e.g. "codex:cloud"; chats need theirs in `on`, and count only from when it was
-// turned on), not headless unless `headless` is on, and not past
-// their source's leave rule. A hidden session comes back once the person sends it a new prompt.
+// turned on), not headless unless `headless` is on, and not past their source's leave rule. A hidden session comes back once the person sends it a new prompt.
 // `seen` maps session id -> time its key was last pressed.
 export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], on = [], onAt = {}, leave = {}, headless = false }) {
   return sessions.filter(s => {

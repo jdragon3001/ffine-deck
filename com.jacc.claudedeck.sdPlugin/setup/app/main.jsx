@@ -15,9 +15,10 @@ const SOURCES = [
   ['claude:chat', 'Claude chats', 'Regular chats, signed in as the Claude app. macOS asks once to use its sign-in.', 'claude-chat', true],
   ['chatgpt:chat', 'ChatGPT chats', 'Regular chats, signed in as Codex on this Mac', 'chatgpt-chat', true],
 ];
-const LEAVES = [['press', 'As soon as I press it'], ['press-1h', '1 hour after I press it'],
-  ['idle-15', 'After 15 min idle'], ['idle-60', 'After 1 hour idle'], ['idle-1440', 'After 24 hours idle']];
-const leaveRule = (src, leave = {}) => leave[src] ?? (src.endsWith(':chat') ? 'press' : 'press-1h');
+// Never while working or waiting on you; the clock starts at a press once it is done.
+const LEAVES = [['press', 'When I press it'], ['press-15', '15 min after I press it'],
+  ['press-1h', '1 hour after I press it'], ['clear', 'Only when I clear it']];
+const leaveRule = (src, leave = {}) => (LEAVES.some(([v]) => v === leave[src]) ? leave[src] : src.endsWith(':chat') ? 'press' : 'press-1h');
 const REASONS = { 'not-set-up': 'Not set up yet', keychain: 'Waiting for Keychain access (turn off and on to ask again)',
   'signed-out': 'Sign in to the Claude app', 'bot-check': 'claude.ai blocked the request', unauthorized: 'Sign-in expired; open the app',
   'not-signed-in': 'Sign in to Codex', unreachable: 'Offline', cli: 'Codex not found', 'no-claude-app': 'Claude app not found' };
@@ -364,7 +365,7 @@ function App() {
       </section>
 
       <section className="block" id="sec-sources">
-        <div className="block-head"><h2>Sources</h2><p>Where sessions come from, and when their keys leave</p></div>
+        <div className="block-head"><h2>Sources</h2><p>When a key leaves: never while it works; the clock starts when you press it once it's done</p></div>
         <div className="card" id="sources">
           {SOURCES.map(([src, name, note, statusKey, optIn]) => {
             const on = optIn ? (config.on ?? []).includes(src) : !config.off.includes(src);

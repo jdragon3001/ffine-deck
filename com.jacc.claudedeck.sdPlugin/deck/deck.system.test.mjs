@@ -49,20 +49,28 @@ test('a pressed done session leaves when the clock reaches 61 minutes with no up
     await deck.until(() => !shows(deck, 'DONE1'), 'the pressed session to leave at minute 61');
   }));
 
-test('a pressed session that is updated at minute 30 is still shown at minute 61', () =>
+test('a working session never leaves; once done, the hour starts only at a new press', () =>
   withDeck({ autoKeys: 3, sessions: [record('d', { title: 'DONE2', state: 'done' })] }, async deck => {
     const t0 = deck.clock();
     await deck.until(() => shows(deck, 'DONE2'), 'the session');
     await deck.press('k0');                       // minute 0
     await new Promise(r => setTimeout(r, 300));   // let the press land before the clock moves
     deck.setClock(t0 + 30 * MIN);
-    deck.put(record('d', { title: 'DONE2', state: 'working', updatedAt: t0 + 30 * MIN }));   // an update at minute 30
-    await new Promise(r => setTimeout(r, 500));
-    deck.setClock(t0 + 61 * MIN);
+    deck.put(record('d', { title: 'DONE2', state: 'working', updatedAt: t0 + 30 * MIN })); // it starts working again
+    deck.setClock(t0 + 200 * MIN);
     await new Promise(r => setTimeout(r, 1500));  // several paints
-    assert.ok(shows(deck, 'DONE2'), 'still there at minute 61');
-    deck.setClock(t0 + 91 * MIN);                 // 61 minutes after the update
-    await deck.until(() => !shows(deck, 'DONE2'), 'it to leave once quiet for an hour');
+    assert.ok(shows(deck, 'DONE2'), 'working: still there 170 minutes later');
+    deck.put(record('d', { title: 'DONE2', state: 'done', updatedAt: t0 + 200 * MIN })); // done again, not yet pressed
+    deck.setClock(t0 + 300 * MIN);
+    await new Promise(r => setTimeout(r, 1500));
+    assert.ok(shows(deck, 'DONE2'), 'done but not pressed since: waits for a press');
+    await deck.press('k0');                       // minute 300
+    await new Promise(r => setTimeout(r, 300));
+    deck.setClock(t0 + 359 * MIN);
+    await new Promise(r => setTimeout(r, 1000));
+    assert.ok(shows(deck, 'DONE2'), '59 minutes after the press');
+    deck.setClock(t0 + 361 * MIN);
+    await deck.until(() => !shows(deck, 'DONE2'), 'it to leave 61 minutes after the press');
   }));
 
 test('holding a key for a second hides that session; the session after it moves back to fill the gap', () =>
