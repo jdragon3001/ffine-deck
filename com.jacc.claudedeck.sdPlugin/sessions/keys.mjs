@@ -7,7 +7,7 @@ import { visible, layout, mostUrgent, shownState, label, projectName } from './b
 import { logoFor } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
-import { createPet, step as petStep, press as petPress, react as petReact, overlay as petOverlay } from './pet-life.mjs';
+import { createPet, step as petStep, press as petPress, notice as petNotice, overlay as petOverlay } from './pet-life.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
 import { newFace, startNew } from './launcher.mjs';
 
@@ -135,7 +135,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     let faces, next;
     const all = placedKeys();
     ({ assigned, more, faces, slots: next } = facesFor(all));
-    petWorld = { keys: all.filter(k => faces.get(k.context)?.empty).map(k => ({ context: k.context, row: k.row, column: k.column })) };
+    const spot = k => ({ context: k.context, row: k.row, column: k.column });
+    petWorld = { keys: all.filter(k => faces.get(k.context)?.empty).map(spot), all: all.map(spot) };
     if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
     for (const [context, { image, title }] of faces) {
       const last = painted.get(context);
@@ -159,16 +160,18 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   function refresh() {
     sessions = loadSessions(); config = readConfig();
     if (pet.kind !== petKind()) pet = createPet(petKind());
-    // The pet hops when a session finishes and looks up when one needs you.
+    paint();
+    // The pet goes to look at a key whose session just arrived, finished or needs you.
+    const keyFor = id => [...assigned].find(([, list]) => list.some(x => x.id === id))?.[0];
     for (const s of sessions) {
-      const was = lastState.get(s.id);
-      if (was && was !== s.state && (s.state === 'done' || s.state === 'blocked')) petReact(pet, s.state);
+      const was = lastState.get(s.id), at = keyFor(s.id);
+      if (at && !was && lastState.size) petNotice(pet, petWorld, at, 'look');
+      else if (at && was !== s.state && (s.state === 'done' || s.state === 'blocked')) petNotice(pet, petWorld, at, s.state);
       lastState.set(s.id, s.state);
     }
-    paint();
   }
 
-  // About ten times a second the pet moves on; empty keys repaint only when what they show changed.
+  // Twenty times a second the pet moves on; empty keys repaint only when what they show changed.
   let petAt = Date.now(), petSeen = '';
   setInterval(() => {
     const t = Date.now(), dt = Math.min(t - petAt, 500);
@@ -177,7 +180,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     petStep(pet, dt, petWorld);
     const seen = JSON.stringify(petWorld.keys.map(k => petOverlay(pet, petWorld, k.context)));
     if (seen !== petSeen) { petSeen = seen; paint(); }
-  }, 100);
+  }, 50);
 
   fs.mkdirSync(SESSIONS_DIR, { recursive: true });
   let timer;
@@ -218,7 +221,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
-      else if (top) { press(top.id); paint(); jumpTo(top); }
+      else if (top) { press(top.id); paint(); jumpTo(top); petNotice(pet, petWorld, context, 'look'); } // the pet wonders what you pressed
       else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
       else if (petWorld.keys.some(k => k.context === context)) { petPress(pet, petWorld, context); paint(); } // the pet comes over, or is happy
     },

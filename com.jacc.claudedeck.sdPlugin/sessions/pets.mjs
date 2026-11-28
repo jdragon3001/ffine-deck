@@ -436,21 +436,35 @@ export const EFFECTS = {
   z: ['wwww.', '..w..', '.w...', 'wwww.', '.....'],
   sparkle: ['..y..', '.yYy.', 'yYYYy', '.yYy.', '..y..'],
   bang: ['..o..', '..o..', '..o..', '.....', '..o..'],
+  question: ['.ww..', 'w..w.', '..w..', '.....', '..w..'],
+  note: ['..yy.', '..y.y', '..y..', 'yyy..', 'yy...'],
+  dust: ['.....', '.....', '.g.g.', 'g.g.g', '.....'],
   puff1: ['.....', '.ggg.', 'gwwwg', '.ggg.', '.....'],
   puff2: ['.g.g.', 'g...g', '.....', 'g...g', '.g.g.'],
 };
 
-// Derived poses: blink closes the eyes; happy is a content, eyes-closed sit (the robot's eyes glow
-// green); alert is the plain sit (a "!" floats above); sleep2 is sleep1 a pixel flatter (breathing);
-// walk4 repeats walk2 so the legs pass each other twice per stride.
+// Derived poses:
+//   blink: eyes closed. happy: content, eyes closed (the robot's eyes glow green). alert: the plain sit.
+//   walk4 repeats walk2 (legs pass twice per stride). sleep2: sleep1 a pixel flatter (breathing).
+//   crouch: squashed two pixels (winding up a jump, landing, a play bow). jump: legs tucked, mid-air.
+//   bob: the sit lifted two pixels (the gecko's push-ups, a little bounce).
+//   cat groom: a paw raised to its face. robot beep: antenna light red. robot scan: eyes to the left.
 const swapEyes = (rows, to) => rows.map(r => r.replace(/e/g, to));
+const squash = (rows, n) => [...Array(n).fill('................'), ...rows.slice(0, 6), ...rows.slice(6 + n)];
+const lift = (rows, n) => [...rows.slice(n), ...Array(n).fill('................')];
 for (const [pet, f] of Object.entries(FRAMES)) {
   f.blink = swapEyes(f.sit, pet === 'robot' ? 'x' : 'k');
   f.happy = swapEyes(f.sit, pet === 'robot' ? 'a' : 'k');
   f.alert = f.sit;
   f.walk4 = f.walk2;
   f.sleep2 = ['................', ...f.sleep1.slice(0, 9), ...f.sleep1.slice(10)];
+  f.crouch = squash(f.sit, 2);
+  f.jump = f.walk3;
+  f.bob = lift(f.sit, 2);
 }
+FRAMES.cat.groom = FRAMES.cat.blink.map((r, i) => (i === 7 ? '........kwwwpwk.' : i === 8 ? '..kk...kwwoowok.' : r));
+FRAMES.robot.beep = FRAMES.robot.sit.map((r, i) => (i === 0 ? r.replace('a', 'r') : r));
+FRAMES.robot.scan = FRAMES.robot.sit.map(r => r.replace('klkeekeekk', 'kleekeekkk'));
 
 // A frame as pixels: rows of [r, g, b] | null, mirrored when the pet faces left.
 export function frame(pet, pose, left = false) {
@@ -461,4 +475,4 @@ export function frame(pet, pose, left = false) {
     return left ? px.reverse() : px;
   });
 }
-export const effect = name => EFFECTS[name].map(row => [...row].map(ch => FX_COLORS[ch] ?? null));
+export const effect = name => (EFFECTS[name] ?? EFFECTS.sparkle).map(row => [...row].map(ch => FX_COLORS[ch] ?? null));
