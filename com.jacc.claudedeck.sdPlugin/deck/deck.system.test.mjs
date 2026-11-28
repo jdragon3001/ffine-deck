@@ -76,6 +76,21 @@ test('holding a key for a second hides that session; the session after it moves 
     await deck.until(() => deck.texts('k0').includes('BBB'), 'BBB to move back to the first key');
   }));
 
+test('holding a key wipes it away while held, and the session is gone before the key is let go', () =>
+  withDeck({ autoKeys: 2, sessions: [record('a', { title: 'AAA', state: 'working' }), record('b', { title: 'BBB' })] }, async deck => {
+    await deck.until(() => deck.texts('k0').includes('AAA'), 'first paint');
+    const before = deck.images.get('k0');
+    let up = false;
+    const released = deck.press('k0', 1600).then(() => { up = true; }); // keyDown now, keyUp in 1.6 s
+    await deck.until(() => deck.images.get('k0') !== before, 'the key to start wiping');
+    const hidden = () => { try { return deck.config().hidden.includes('a'); } catch { return false; } };
+    await deck.until(hidden, 'the session to be hidden');
+    assert.ok(!up, 'hidden while the key was still held');
+    assert.ok(deck.texts('k0').includes('AAA'), 'the key is not repainted until it is let go');
+    await released;
+    await deck.until(() => deck.texts('k0').includes('BBB'), 'the next session to move onto the key');
+  }));
+
 test('a short press does not hide the session', () =>
   withDeck({ autoKeys: 2, sessions: [record('a', { title: 'AAA' }), record('b', { title: 'BBB' })] }, async deck => {
     await deck.until(() => shows(deck, 'AAA') && shows(deck, 'BBB'), 'first paint');

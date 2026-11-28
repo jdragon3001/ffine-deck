@@ -54,3 +54,11 @@ test('a light key gets a dark band behind the name; a dark key does not', () => 
   assert.ok(band('#ffffff') < 140, 'white key darkens under the name');
   assert.equal(band('#17171b'), 0x17);
 });
+
+test('a wiping key clears from the bottom up', () => {
+  const half = decodePng(png(keyImage({ state: 'working', logo: red, wipe: 0.5 })));
+  assert.equal(hex(half.at(72, 130)), '#0e0e11', 'the bottom half is cleared');
+  assert.equal(hex(half.at(72, 30)), '#ff0000', 'the top half still shows the logo');
+  const full = decodePng(png(keyImage({ state: 'working', logo: red, wipe: 1 })));
+  assert.equal(hex(full.at(72, 30)), '#0e0e11');
+});

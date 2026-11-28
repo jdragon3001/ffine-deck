@@ -33,6 +33,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   const seen = readSeen();   // session id -> time its key was last pressed, saved across restarts
   const painted = new Map(); // context -> last image sent, to skip repaints
   const downAt = new Map();  // context -> time its key went down
+  const holds = new Map();   // context -> { timer, done }: a held session key wiping away
   let sessions = [];
   let config = readConfig();
   let assigned = new Map();
@@ -57,8 +58,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
         faces.set(key.context, { image: face({ state: 'more', bg: config.keyColor ?? null }), title: `+${result.more.count} more` });
       } else if (top) {
         const name = label(top.project, config.nicknames) + (list.length > 1 ? ` ×${list.length}` : '');
-        faces.set(key.context, { image: face({ state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
-          logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) }), title: name });
+        const look = { state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
+          logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
+        faces.set(key.context, { image: face(look), title: name, look });
       } else {
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)) }), title: label(key.folder, config.nicknames) }
@@ -73,6 +75,25 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     seen[id] = now();
     for (const [k, t] of Object.entries(seen)) if (now() - t > 48 * 3600e3) delete seen[k];
     try { writeSeen(seen); } catch {}
+  }
+
+  // Holding a session key wipes it away from the bottom up; when the wipe reaches the top the session
+  // is hidden at once, still held. Letting go sooner puts the key back and counts as a press.
+  function startHold(context) {
+    const top = mostUrgent(assigned.get(context) ?? [], seen);
+    const look = facesFor(placedKeys()).faces.get(context)?.look;
+    if (!top || !look || more?.context === context) return;
+    const start = Date.now();
+    const hold = { done: false, timer: setInterval(() => {
+      const wipe = Math.min(1, (Date.now() - start) / LONG_PRESS_MS);
+      deck.setImage(context, face({ ...look, blink: false, wipe: Math.round(wipe * 12) / 12 }));
+      if (wipe < 1) return;
+      clearInterval(hold.timer);
+      hold.done = true;
+      hideSession(top.id);
+      refresh();
+    }, 60) };
+    holds.set(context, hold);
   }
 
   const colorOf = repo => config.colors?.[repo] ?? config.keyColor ?? null;
@@ -96,6 +117,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
     for (const [context, { image, title }] of faces) {
       const last = painted.get(context);
+      if (holds.has(context)) continue; // the hold animation owns this key until it is let go
       if (last?.image !== image) deck.setImage(context, image);
       if (last?.title !== title) deck.setTitle(context, title);
       painted.set(context, { image, title });
@@ -139,10 +161,16 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     willAppear: remember,
     didReceiveSettings: remember,
     willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); },
-    keyDown: ({ context }) => downAt.set(context, Date.now()),
+    keyDown: ({ context }) => {
+      downAt.set(context, Date.now());
+      startHold(context);
+    },
     keyUp: ({ context }) => {
       const held = Date.now() - (downAt.get(context) ?? Date.now());
       downAt.delete(context);
+      const hold = holds.get(context);
+      if (hold) { clearInterval(hold.timer); holds.delete(context); painted.delete(context); paint(); }
+      if (hold?.done) return; // already hidden while held
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }

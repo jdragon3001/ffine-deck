@@ -16,6 +16,7 @@ const LOOK = {
 };
 const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const SCRIM_TOP = 92;
+const WIPE_EDGE = [255, 59, 71];
 // Relative luminance (0 black .. 1 white) of an sRGB colour.
 const luminance = rgb => {
   const [r, g, b] = rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -34,7 +35,8 @@ const inCloud = (x, y) => Math.max(inCircle(x, y, 17, 22, 5), inCircle(x, y, 25,
 
 // `logo` is a decoded PNG ({ width, height, at }), drawn scaled into a rounded square.
 // `description` is stored hidden in the PNG (the session's title, for tests and screen readers); it is never drawn.
-export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', bg = null } = {}) {
+// `wipe` (0..1) clears the key from the bottom up while it is held to hide its session.
+export function keyImage({ state = 'empty', logo = null, cloud = false, blink = false, plus = false, description = '', bg = null, wipe = 0 } = {}) {
   const base = LOOK[state] ?? LOOK.empty;
   const look = bg && !['blocked', 'done'].includes(state) ? { ...base, bg: hexRgb(bg) } : base;
   const px = Buffer.alloc(SIZE * SIZE * 4);
@@ -69,6 +71,11 @@ export function keyImage({ state = 'empty', logo = null, cloud = false, blink = 
       if (cloud) blend(i, [255, 255, 255], inCloud(x, y) * 0.75);
       // The app draws the name in white along the bottom; on a light key a dark band keeps it readable.
       if (scrim && y >= SCRIM_TOP) blend(i, [0, 0, 0], bg * 0.62 * ((y - SCRIM_TOP) / (SIZE - SCRIM_TOP)) ** 0.7);
+      if (wipe > 0) {
+        const edge = SIZE * (1 - wipe) - (y + 0.5); // > 0 above the wipe line
+        blend(i, LOOK.empty.bg, Math.min(1, Math.max(0, 0.5 - edge)));
+        if (wipe < 1) blend(i, WIPE_EDGE, Math.max(0, 1 - Math.abs(edge) / 1.5) * bg);
+      }
     }
   }
   return 'data:image/png;base64,' + encodePng(SIZE, SIZE, px, description).toString('base64');
