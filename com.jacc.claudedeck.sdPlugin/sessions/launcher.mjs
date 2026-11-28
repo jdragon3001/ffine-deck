@@ -5,20 +5,26 @@ import { readConfig } from './store.mjs';
 import { launch } from './jump.mjs';
 import { keyImage } from './key-image.mjs';
 import { logoFor } from './logos.mjs';
+import { decodePng } from './png.mjs';
 
 // kind -> [the tool whose logo it shows, the key's title]
 export const NEW_LOOK = {
-  ask: ['claude', 'New'],
+  ask: [null, 'New'],
   'claude-code': ['claude', 'Claude Code'],
   codex: ['codex', 'Codex'],
   'claude-chat': ['claude', 'Claude chat'],
   'chatgpt-chat': ['chatgpt', 'ChatGPT'],
 };
 
+// "Ask me each time" can start anything, so it shows the Agent Deck logo rather than one app's.
+const DECK_LOGO = new URL('../images/plugin@2x.png', import.meta.url);
+let deckLogo;
+const logoOf = kind => (kind === 'ask' ? (deckLogo ??= decodePng(fs.readFileSync(DECK_LOGO))) : logoFor(NEW_LOOK[kind]?.[0] ?? 'claude'));
+
 const faces = new Map(); // kind + colour -> PNG
 export function newFace(kind, bg = null) {
   const key = `${kind}|${bg}`;
-  if (!faces.has(key)) faces.set(key, keyImage({ state: 'new', logo: logoFor(NEW_LOOK[kind]?.[0] ?? 'claude'), plus: true, bg }));
+  if (!faces.has(key)) faces.set(key, keyImage({ state: 'new', logo: logoOf(kind), plus: true, bg }));
   return { image: faces.get(key), title: NEW_LOOK[kind]?.[1] ?? 'New' };
 }
 
