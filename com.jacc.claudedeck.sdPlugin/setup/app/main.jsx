@@ -3,6 +3,8 @@
 // Built into ../app.js with `npm run build`.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PickerForm } from './picker.jsx';
+import { Phones } from './phones.jsx';
 
 const COLUMNS = 5, ROWS = 3;
 const DEFAULT_KEY = '#17171b';
@@ -360,6 +362,7 @@ function App() {
       <a href="#sec-deck">Deck</a>
       <a href="#sec-repos">Repos <span className="count">{repos.length || ''}</span></a>
       <a href="#sec-sources">Sources</a>
+      <a href="#sec-phones">Phones</a>
       <a href="#sec-devices">Devices</a>
       <a href="#sec-sessions">Sessions <span className="count">{sessions.length || ''}</span></a>
       <div className="foot">Changes save as you make them and reach the deck within a second.</div>
@@ -451,6 +454,8 @@ function App() {
         </div>
       </section>
 
+      <Phones post={post} />
+
       <section className="block" id="sec-devices">
         <div className="block-head"><h2>Devices</h2></div>
         <div className="card" id="devices">
@@ -484,19 +489,11 @@ function App() {
 
 createRoot(document.getElementById('root')).render(location.pathname === '/new' ? <Picker /> : <App />);
 
-// The New key's picker (/new), shown in a small window: what to start, and for Claude Code or Codex in a
-// VS Code terminal or tab, which repo. Arrow keys and Enter work; Escape closes it.
-const KINDS = [['claude-code', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['claude-chat', 'Claude chat', 'claude'], ['chatgpt-chat', 'ChatGPT chat', 'chatgpt']];
-const OPENS = { terminal: 'a VS Code terminal', tab: 'the VS Code Claude chat panel', app: 'the app' };
+// The New key's picker (/new), shown in a small window.
 function Picker() {
   const [repos, setRepos] = useState(null);
   const [config, setConfig] = useState({});
   const params = new URLSearchParams(location.search);
-  const preset = KINDS.some(([v]) => v === params.get('kind')) ? params.get('kind') : null; // a key set to one kind
-  const openParam = ['terminal', 'tab', 'app'].includes(params.get('open')) ? params.get('open') : null;
-  const [kind, setKind] = useState(preset ?? 'claude-code');
-  const [pick, setPick] = useState(0); // index into the repo choices; 0 is "No repo"
-  const [filter, setFilter] = useState('');
   const [done, setDone] = useState(false);
   // The window is only as big as the picker: a small dialog in the middle of the screen.
   const box = useRef();
@@ -510,54 +507,15 @@ function Picker() {
     } catch {}
   });
   useEffect(() => {
-    fetch('/api/repos').then(r => r.json()).then(j => { setRepos(j.repos); if (j.repos.length) setPick(1); });
+    fetch('/api/repos').then(r => r.json()).then(j => setRepos(j.repos));
     fetch('/api/state').then(r => r.json()).then(j => setConfig(j.config));
   }, []);
-  const opensIn = kind === 'claude-code' ? (openParam ?? config.claudeOpen ?? config.newMode ?? 'terminal')
-    : kind === 'codex' ? (openParam && openParam !== 'tab' ? openParam : config.codexOpen ?? 'app') : null;
-  // Claude Code and Codex take the repo wherever they open (the Claude app asks once to trust it).
-  const wantsRepo = kind === 'claude-code' || kind === 'codex';
-  const shown = (repos ?? []).filter(r => r.toLowerCase().includes(filter.toLowerCase()));
-  const choices = [null, ...shown];
-  const start = async (repo = choices[pick] ?? null) => {
+  const start = async what => {
     setDone(true);
-    await post('/api/launch', { kind, repo: wantsRepo ? repo : null, open: openParam });
+    await post('/api/launch', what);
     window.close();
   };
-  useEffect(() => {
-    const onKey = e => {
-      if (e.key === 'Escape') window.close();
-      else if (e.key === 'Enter') { e.preventDefault(); start(); }
-      else if (wantsRepo && e.key === 'ArrowDown') { e.preventDefault(); setPick(p => Math.min(p + 1, choices.length - 1)); }
-      else if (wantsRepo && e.key === 'ArrowUp') { e.preventDefault(); setPick(p => Math.max(p - 1, 0)); }
-      else if (!preset && /^[1-4]$/.test(e.key) && document.activeElement?.tagName !== 'INPUT') setKind(KINDS[Number(e.key) - 1][0]);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-  const repoName = r => r.split('/').filter(Boolean).pop();
   if (done) return <div className="picker"><p className="muted picker-done">Starting…</p></div>;
-  return <div className="picker" ref={box}>
-    <header className="picker-head"><img src="/logo.svg" alt="" /><h1>{preset ? `New ${KINDS.find(([v]) => v === preset)[1]} session` : 'Start something new'}</h1></header>
-    {!preset && <div className="kinds" role="radiogroup" aria-label="What to start">
-      {KINDS.map(([v, label, tool], i) => <button key={v} role="radio" aria-checked={kind === v} className={`kind${kind === v ? ' on' : ''}`} onClick={() => setKind(v)}>
-        <img src={`/logos/default-${tool}.png`} alt="" onError={e => { if (!e.currentTarget.dataset.fell) { e.currentTarget.dataset.fell = '1'; e.currentTarget.src = '/logo.svg'; } }} />
-        <span>{label}</span><kbd>{i + 1}</kbd></button>)}
-    </div>}
-    {wantsRepo ? <>
-      <div className="picker-label">Repo</div>
-      {(repos?.length ?? 0) > 6 && <input type="text" className="picker-filter" placeholder="Filter repos" value={filter}
-        onChange={e => { setFilter(e.target.value); setPick(e.target.value ? 1 : 1); }} />}
-      <div className="repos" role="listbox" aria-label="Repo">
-        {choices.map((r, i) => <button key={r ?? 'none'} role="option" aria-selected={pick === i} className={`repo-choice${pick === i ? ' on' : ''}`}
-          onClick={() => setPick(i)} onDoubleClick={() => start(r)}>
-          <span className="name">{r ? repoName(r) : 'No repo'}</span><small>{r ?? 'A new, empty VS Code window'}</small></button>)}
-        {repos === null && <div className="empty">Loading…</div>}
-      </div>
-    </> : <p className="muted picker-note">{kind.endsWith('chat') ? 'Opens a brand-new chat.' : `Opens in ${OPENS.app}, where you pick the folder.`}</p>}
-    <footer className="picker-foot">
-      <small>{opensIn ? <>Opens in {OPENS[opensIn]} · <a href="/" target="_blank">change</a></> : 'Esc to close'}</small>
-      <button className="primary" onClick={() => start()}>Start <kbd>⏎</kbd></button>
-    </footer>
-  </div>;
+  return <PickerForm box={box} preset={params.get('kind')} open={params.get('open')} repos={repos} config={config} start={start} close={() => window.close()}
+    logo={tool => `/logos/default-${tool}.png`} change={<> · <a href="/" target="_blank">change</a></>} />;
 }

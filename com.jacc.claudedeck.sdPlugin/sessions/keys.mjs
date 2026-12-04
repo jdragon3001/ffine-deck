@@ -4,7 +4,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
-import { visible, layout, mostUrgent, shownState, label, projectName, withBackground } from './board.mjs';
+import { URGENCY, visible, layout, mostUrgent, shownState, label, projectName, withBackground } from './board.mjs';
 import { logoFor } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
@@ -34,8 +34,10 @@ function loadSessions() {
 
 const expand = folder => folder.trim().replace(/^~(?=\/|$)/, os.homedir());
 
-// `setupUrl` is where the "+N more" key sends the person.
-export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) {
+// `setupUrl` is where the "+N more" key sends the person. For phones (see remote/): `standIn()` is the keys
+// to show while no deck is connected, `onShow()` runs when what the keys show may have changed, `onNotice(context,
+// kind)` when the pet is drawn to a key, and `onState(session)` when a session on the deck finishes or needs the person.
+export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn = () => [], onShow = () => {}, onNotice = () => {}, onState = () => {} } = {}) {
   const keys = new Map();    // context -> { context, folder, row, column }
   const seen = readSeen();   // session id -> time its key was last pressed, saved across restarts
   const painted = new Map(); // context -> last image sent, to skip repaints
@@ -69,7 +71,8 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
 
   // The face (PNG) and title of every key in `placed`, from the board rules; touches no deck state.
   // Images are cached by what they show, since drawing a PNG costs a few milliseconds.
-  function facesFor(all) {
+  // `still` leaves out what moves (the blink and the pet).
+  function facesFor(all, still = false) {
     const faces = new Map();
     // Keys the dashboard made New keys start something; the rest show sessions.
     for (const key of all.filter(k => launcherOf(k.context))) faces.set(key.context, newFace(launcherOf(key.context), config.keyColor ?? null));
@@ -87,14 +90,16 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
         // A chat has no repo, so its key reads the chat's own title.
         const own = top.where === 'chat' ? top.title.slice(0, 18) : label(top.project, config.nicknames);
         const name = (config.names?.[top.id] || own) + (list.length > 1 ? ` ×${list.length}` : '');
-        const look = { state, cloud: top.where === 'cloud', blink: state === 'working' && blink,
+        const look = { state, badge: { cloud: 'cloud', chat: 'chat', local: 'code' }[top.where] ?? null, blink: !still && state === 'working' && blink,
           logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
-        faces.set(key.context, { image: face({ ...look, title: name }), title: name, look: { ...look, title: name } });
+        faces.set(key.context, { image: face({ ...look, title: name }), title: name, look: { ...look, title: name }, id: top.id, chat: top.where === 'chat' });
       } else {
+        const bg = config.emptyColors?.[key.context] ?? config.emptyColor ?? null;
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)), title: label(key.folder, config.nicknames) }), title: label(key.folder, config.nicknames) }
+          : still ? { image: face({ state: 'empty', bg }), title: '', empty: true, bg }
           : { image: sea && seaMode() && sea.keys.some(k => k.context === key.context) ? seaFace(key.context)
-              : face({ state: 'empty', bg: config.emptyColors?.[key.context] ?? config.emptyColor ?? null, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
+              : face({ state: 'empty', bg, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
       }
     }
     return { ...result, faces };
@@ -178,6 +183,53 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       ids: (on.get(k.context) ?? []).map(x => x.id), launcher: launcherOf(k.context) })) };
   }
 
+  // What a phone shows: the deck's keys (or the stand-ins while no deck is connected), each with a still face,
+  // its other blink frame (`dim`), what it is, and the session on it (`id`), which a press must name.
+  const shownKeys = () => (keys.size ? placedKeys() : standIn());
+  function view() {
+    const placed = shownKeys();
+    const { faces, more: m } = facesFor(placed, true);
+    return { pet: petKind(), keys: placed.map(k => {
+      const f = faces.get(k.context);
+      const kind = launcherOf(k.context) ? 'new' : m?.context === k.context ? 'more' : f.id ? 'session' : f.empty ? 'empty' : 'folder';
+      return { context: k.context, row: k.row, column: k.column, kind, title: f.title, id: f.id ?? null, state: f.look?.state ?? null, chat: f.chat ?? false, bg: f.bg ?? null,
+        image: kind === 'empty' ? null : f.image, dim: f.look?.state === 'working' ? face({ ...f.look, blink: true }) : null, launcher: launcherOf(k.context) };
+    }) };
+  }
+
+  const onDeck = () => visible(withBackground(sessions), { now: now(), seen, ...config });
+  function act(session, hide) {
+    if (hide) { hideSession(session.id); return refresh(); }
+    press(session.id); paint(); jumpTo(session); onShow();
+  }
+
+  // A press or hold made on a phone. The phone names the session it saw on the key, because the keys may have
+  // moved on while the press travelled: if that session is no longer the one there, nothing happens ('moved').
+  function remote(context, id, hide = false) {
+    const key = shownKeys().find(k => k.context === context);
+    if (!key) return 'moved';
+    const { assigned: on, more: m } = facesFor(shownKeys(), true);
+    if (m?.context === context) return 'more';
+    const top = mostUrgent(on.get(context) ?? [], seen);
+    if ((top?.id ?? null) !== (id ?? null)) return 'moved';
+    if (top) act(top, hide);
+    else if (key.folder && !hide) openFolder(key.folder);
+    return 'ok';
+  }
+
+  // The same from the phone's list of sessions, which has no keys.
+  function remoteSession(id, hide = false) {
+    const s = onDeck().find(x => x.id === id);
+    if (!s) return 'moved';
+    act(s, hide);
+    return 'ok';
+  }
+
+  // Every session on the deck, for the phone's "+N more" list; the most urgent first.
+  const remoteList = () => onDeck().map(s => ({ id: s.id, tool: s.tool, where: s.where, state: shownState(s, seen[s.id]), updatedAt: s.updatedAt,
+    title: s.title ?? '', name: config.names?.[s.id] || (s.where === 'chat' ? s.title : label(s.project, config.nicknames)) }))
+    .sort((a, b) => URGENCY[b.state] - URGENCY[a.state] || b.updatedAt - a.updatedAt);
+
   // What you are looking at in VS Code (the companion writes looking.json while a window has focus): a
   // finished session whose terminal (or Claude chat panel) is in front of you counts as seen, as if pressed.
   function lookedAt() {
@@ -199,14 +251,18 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
     if (pet.kind !== (seaMode() ? 'none' : petKind())) pet = createPet(seaMode() ? 'none' : petKind());
     paint();
     // The pet goes to look at a key whose session just arrived, finished or needs you.
+    const shown = new Set(onDeck().map(s => s.id));
     const keyFor = id => [...assigned].find(([, list]) => list.some(x => x.id === id))?.[0];
     for (const s of sessions) {
       const was = lastState.get(s.id), at = keyFor(s.id);
       const kind = at && !was && lastState.size ? 'look' : at && was !== s.state && (s.state === 'done' || s.state === 'blocked') ? s.state : null;
       if (kind && seaMode()) noticeSea(sea, seal, petWorld.all, at, kind);
       else if (kind) petNotice(pet, petWorld, at, kind);
+      if (kind) onNotice(at, kind);
+      if (was && was !== s.state && shown.has(s.id) && (s.state === 'done' || s.state === 'blocked')) onState(s);
       lastState.set(s.id, s.state);
     }
+    onShow();
   }
 
   // Twenty times a second the pet moves on; empty keys repaint only when what they show changed.
@@ -237,6 +293,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
   setInterval(() => { blink = !blink; paint(); }, 800);
   setInterval(refresh, 5000); // catches sessions that went quiet or whose process died
 
+  let batching = false;
   const remember = ({ context, payload }) => {
     keys.set(context, {
       context,
@@ -245,15 +302,19 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       column: payload.coordinates?.column ?? 0,
     });
     painted.delete(context);
-    refresh();
+    if (!batching) refresh();
   };
 
   return {
-    preview,
+    preview, view, remote, remoteSession, remoteList,
+    // All of `fn`'s changes to the keys, painted once at the end.
+    batch(fn) { batching = true; try { fn(); } finally { batching = false; } refresh(); },
+    // The deck was disconnected: its keys go at once, and the sessions keep their places for when it comes back.
+    clear() { for (const hold of holds.values()) clearInterval(hold.timer); holds.clear(); downAt.clear(); keys.clear(); painted.clear(); paint(); onShow(); },
     list: () => [...keys.values()].map(k => ({ context: k.context, row: k.row, column: k.column, folder: pinned(k) })),
     willAppear: remember,
     didReceiveSettings: remember,
-    willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); },
+    willDisappear: ({ context }) => { keys.delete(context); painted.delete(context); paint(); onShow(); },
     keyDown: ({ context }) => {
       downAt.set(context, Date.now());
       if (!launcherOf(context)) startHold(context);
@@ -268,7 +329,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/' } = {}) 
       if (more?.context === context) return openUrl(setupUrl); // the setup page lists every session
       const top = mostUrgent(assigned.get(context) ?? [], seen);
       if (top && held >= LONG_PRESS_MS) { hideSession(top.id); refresh(); }
-      else if (top) { press(top.id); paint(); jumpTo(top); if (seaMode()) noticeSea(sea, seal, petWorld.all, context, 'look'); else petNotice(pet, petWorld, context, 'look'); } // the pet wonders what you pressed
+      else if (top) { act(top, false); if (seaMode()) noticeSea(sea, seal, petWorld.all, context, 'look'); else petNotice(pet, petWorld, context, 'look'); } // the pet wonders what you pressed
       else if (keys.has(context) && pinned(keys.get(context))) openFolder(pinned(keys.get(context)));
       else if (petWorld.keys.some(k => k.context === context)) { if (seaMode()) pressSea(sea, seal, context); else petPress(pet, petWorld, context); paint(); } // the pet comes over, or is happy
     },

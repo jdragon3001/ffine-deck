@@ -1,0 +1,47 @@
+
+/* The phone app, on top of the setup page's styles */
+body.phone { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.phone #root { height: 100%; }
+.phone input { -webkit-user-select: text; user-select: text; }
+.stage { height: 100%; display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: radial-gradient(120% 80% at 50% 0%, rgba(94,106,210,.10), transparent 60%), var(--bg); }
+.stage.portrait { flex-direction: column; }
+.stage.landscape { flex-direction: row-reverse; }
+.bar { display: flex; align-items: center; gap: 10px; flex: none; }
+.portrait .bar { width: 100%; height: 52px; padding: 0 20px; }
+.landscape .bar { flex-direction: column; justify-content: center; width: 72px; text-align: center; }
+.bar-name { color: var(--muted); font-size: 12px; font-weight: 500; flex: 1 1 auto; }
+.landscape .bar-name { flex: none; max-width: 72px; }
+.phone button.gear { width: 44px; height: 44px; font-size: 22px; }
+.pad { display: grid; margin: auto; touch-action: none; }
+.phone .key { border-radius: 14%; aspect-ratio: auto; touch-action: none; transition: transform .08s ease, opacity .2s; }
+.phone .key:hover { transform: none; }
+.phone .key.down { transform: scale(.955); }
+.phone .key canvas, .phone .key img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.phone .key .dim { visibility: hidden; }
+.blink .key .dim { visibility: visible; }
+.off .key { opacity: .35; }
+/* Holding a key wipes it away from the bottom up, in the same 0.8 s as the deck */
+.wipe { position: absolute; left: 0; right: 0; bottom: 0; background: #0e0e11; border-top: 3px solid #ff3b47; animation: wipe .8s linear forwards; }
+@keyframes wipe { from { height: 0; } to { height: 100%; } }
+.waiting { margin: auto; }
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; background: var(--menu); border: 1px solid var(--line-strong); font-weight: 500; z-index: 30; white-space: nowrap; }
+.sheet-back { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 520px; max-height: 92%; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line-strong); border-bottom: 0; border-radius: 18px 18px 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; height: 44px; flex: none; }
+.sheet-head h2 { font-size: 16px; }
+.phone button.icon { width: 44px; height: 44px; font-size: 22px; }
+.sheet-body { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; -webkit-overflow-scrolling: touch; }
+.phone .row { min-height: 56px; }
+.phone button.ghost { min-height: 44px; }
+.plain { border: 0; background: none; padding: 0; text-align: left; min-height: 44px; }
+.phone .picker { width: 100%; padding: 0; }
+.phone .picker-head, .phone kbd { display: none; }
+.phone .repos { max-height: 38vh; }
+.phone input[type=text] { height: 44px; font-size: 16px; width: 100%; }
+.phone button.primary { height: 44px; }
+.connect, .connect form { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.connect { height: 100%; overflow-y: auto; justify-content: center; padding: 24px; max-width: 400px; margin: 0 auto; }
+.connect form { width: 100%; }
+.connect-logo { width: 64px; height: 64px; }
+.phone button.primary.big { width: 100%; justify-content: center; }

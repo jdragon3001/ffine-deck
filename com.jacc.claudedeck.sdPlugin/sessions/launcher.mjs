@@ -64,12 +64,20 @@ export function openPicker(url) {
   execFile(OPENER, args, () => {});
 }
 
-// What pressing a New key does. `context` is the key, for its own settings: whether a Claude Code or
-// Codex key asks which repo (launchPick), and where it opens (launchOpen). `repo` and `open` come from the picker.
+// Whether a press asks first, and what the picker is preset to: { kind, open } (each may be null), or null when it just starts.
+// `context` is the key, for its own settings: whether a Claude Code or Codex key asks which repo
+// (launchPick), and where it opens (launchOpen).
+export function asksFirst(kind, context = null) {
+  const c = readConfig();
+  const picks = context && c.launchPick?.[context] && (kind === 'claude-code' || kind === 'codex');
+  return kind === 'ask' || picks ? { kind: kind === 'ask' ? null : kind, open: (context && c.launchOpen?.[context]) ?? null } : null;
+}
+
+// What pressing a New key does. `repo` and `open` come from the picker.
 export function startNew(kind, { repo = null, open = null, context = null, setupUrl } = {}) {
   const c = readConfig();
   const keyOpen = open ?? (context ? c.launchOpen?.[context] : null);
-  if (kind === 'ask' || (!repo && context && c.launchPick?.[context] && (kind === 'claude-code' || kind === 'codex'))) {
+  if (kind === 'ask' || (!repo && asksFirst(kind, context))) {
     const url = new URL('new', setupUrl);
     if (kind !== 'ask') url.searchParams.set('kind', kind);
     if (keyOpen) url.searchParams.set('open', keyOpen);

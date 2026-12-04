@@ -9,10 +9,10 @@ export const DECK_DIR = path.join(os.homedir(), '.claude', 'deck');
 export const SESSIONS_DIR = path.join(DECK_DIR, 'sessions');
 const CONFIG_FILE = path.join(DECK_DIR, 'config.json');
 
-function writeJson(file, value) {
+function writeJson(file, value, mode = 0o644) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value));
+  fs.writeFileSync(tmp, JSON.stringify(value), { mode });
   fs.renameSync(tmp, file); // atomic, so a reader never sees half a file
 }
 
@@ -92,6 +92,14 @@ export const writeSlots = slots => writeJson(path.join(DECK_DIR, 'slots.json'), 
 // session id -> when its key was last pressed, kept across restarts so a pressed done key stays pressed.
 export const readSeen = () => readJson(path.join(DECK_DIR, 'seen.json')) ?? {};
 export const writeSeen = seen => writeJson(path.join(DECK_DIR, 'seen.json'), seen);
+
+// layout.json: the keys the deck last had, which phones show while the deck is unplugged or its app is closed.
+export const readLayout = () => readJson(path.join(DECK_DIR, 'layout.json')) ?? [];
+export const writeLayout = keys => writeJson(path.join(DECK_DIR, 'layout.json'), keys);
+
+// phones.json: the paired phones, readable by this user only (see remote/phones.mjs).
+export const readPhones = () => readJson(path.join(DECK_DIR, 'phones.json')) ?? [];
+export const writePhones = phones => writeJson(path.join(DECK_DIR, 'phones.json'), phones, 0o600);
 
 export const readSourceStatus = (dir = DECK_DIR) => readJson(path.join(dir, 'sources.json')) ?? {};
 

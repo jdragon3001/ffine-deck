@@ -2,3 +2,4 @@ node_modules/
 *.vsix
 error.log
 .claude/
+phone/www/

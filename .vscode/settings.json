@@ -1,0 +1,10 @@
+{
+    "workbench.colorCustomizations": {
+        "titleBar.activeBackground": "#2b2f36",
+        "titleBar.activeForeground": "#ffffff",
+        "titleBar.inactiveBackground": "#2b2f36",
+        "titleBar.inactiveForeground": "#ffffff"
+    },
+    "terminal.integrated.tabs.showActiveTerminal": "always",
+    "terminal.integrated.defaultProfile.osx": "Terminal Coder"
+}

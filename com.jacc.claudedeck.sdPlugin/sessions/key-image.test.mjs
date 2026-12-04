@@ -27,12 +27,17 @@ test('the session title is stored hidden in the PNG and never drawn', () => {
   assert.equal(pngDescription(png(url)), 'please edit the hook');
 });
 
-test('a needs-you key has a red border; a cloud key has a white cloud top-left', () => {
+test('a needs-you key has a red border; a badge top-left tells cloud, code and chat apart', () => {
   const blocked = decodePng(png(keyImage({ state: 'blocked', logo: red })));
   assert.equal(hex(blocked.at(72, 3)), '#ff3b47');
-  const cloud = decodePng(png(keyImage({ state: 'working', logo: red, cloud: true })));
-  const local = decodePng(png(keyImage({ state: 'working', logo: red })));
-  assert.notEqual(hex(cloud.at(25, 20)), hex(local.at(25, 20)));
+  const at = badge => decodePng(png(keyImage({ state: 'working', logo: red, badge })));
+  const plain = at(null), cloud = at('cloud'), code = at('code'), chat = at('chat');
+  assert.notEqual(hex(cloud.at(25, 20)), hex(plain.at(25, 20)));
+  assert.notEqual(hex(code.at(17, 17)), hex(plain.at(17, 17)));   // the prompt's chevron
+  assert.notEqual(hex(code.at(30, 26)), hex(plain.at(30, 26)));   // and its underscore
+  assert.notEqual(hex(chat.at(24, 19)), hex(plain.at(24, 19)));   // the bubble's middle
+  assert.equal(hex(code.at(24, 19)), hex(plain.at(24, 19)));      // which the prompt leaves empty
+  assert.notEqual(hex(chat.at(17, 29)), hex(plain.at(17, 29)));   // the bubble's tail
 });
 
 test('an idle key is not dimmed: its logo is as bright as on a working key, with no dot', () => {

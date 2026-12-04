@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 import { startDeck, record } from '../deck/fake-deck.mjs';
+import { connectPhone, fakeTailscale } from '../remote/fake-phone.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch(); });
@@ -218,3 +219,21 @@ test('the picker opened from a Codex key asks only for the repo, and starts Code
     assert.match(ask.command, /codex/);
   });
 });
+
+test('the Phones section turns access on, shows a QR code and its code, lists the paired phone, and removes it', () =>
+  withPage({ autoKeys: 1, env: { DECK_TAILSCALE: fakeTailscale(fs.mkdtempSync(path.join(os.tmpdir(), 'ts-'))).file } }, async (page, deck) => {
+    const phones = page.locator('#phones');
+    assert.equal(await phones.getByRole('button', { name: 'Pair a phone' }).count(), 0);
+    await phones.getByRole('button', { name: 'Turn on' }).click();
+    await phones.getByRole('button', { name: 'Pair a phone' }).click();
+    await phones.locator('.qr svg').waitFor();
+    if (process.env.PHONE_SHOTS) await page.locator('#sec-phones').screenshot({ path: path.join(process.env.PHONE_SHOTS, 'setup.png') });
+    const code = await phones.locator('#pair-code').innerText();
+    const phone = await connectPhone(deck.phonePort, { first: { t: 'pair', code, name: 'iPhone' } });
+    const row = phones.locator('.row', { hasText: 'iPhone' });
+    await row.getByText('Connected').waitFor();
+    await phones.locator('.qr').waitFor({ state: 'detached' }); // used up
+    await row.getByRole('button', { name: 'Remove' }).click();
+    await phone.until(() => phone.closed, 'the phone to be disconnected');
+    await row.waitFor({ state: 'detached' });
+  }));

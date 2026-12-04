@@ -3,6 +3,9 @@
 const HOUR = 3600e3;
 export const QUIET_LIMIT = 24 * HOUR;   // any session leaves after this long with no activity
 export const PRESSED_LIMIT = HOUR;      // a pressed session leaves this long after the press or its last activity, whichever is later
+// Chats are polled, and a chat last seen mid-reply is not polled again once it is a day old, so a reply
+// that never showed as finished would keep its key working (and on the deck) for ever. No reply runs this long.
+export const CHAT_REPLY_LIMIT = HOUR;
 
 // A finished session counts as done until someone presses its key after it finished.
 export function shownState(session, seenAt = 0) {
@@ -10,7 +13,7 @@ export function shownState(session, seenAt = 0) {
   return session.state;
 }
 
-const URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
+export const URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
 
 // Sort order: needs-you, then done, working, idle; the most recently active first within each.
 const byUrgency = seen => (a, b) =>
@@ -39,7 +42,8 @@ function stays(s, rule, now, pressed) {
 // turned on), not headless unless `headless` is on, and not past their source's leave rule. A hidden session comes back once the person sends it a new prompt.
 // `seen` maps session id -> time its key was last pressed.
 export function visible(sessions, { now, seen = {}, hidden = [], hiddenAt = {}, hiddenDevices = [], off = [], on = [], onAt = {}, leave = {}, headless = false }) {
-  return sessions.filter(s => {
+  const settled = s => (s.where === 'chat' && s.state === 'working' && now - s.updatedAt > CHAT_REPLY_LIMIT ? { ...s, state: 'idle' } : s);
+  return sessions.map(settled).filter(s => {
     const src = `${s.tool}:${s.where}`;
     if (OPT_IN.includes(src) && (!on.includes(src) || s.updatedAt < (onAt[src] ?? 0))) return false;
     return (headless || !isHeadless(s)) && !(hidden.includes(s.id) && !((s.promptedAt ?? 0) > (hiddenAt[s.id] ?? Infinity)))

@@ -1,0 +1,7 @@
+{
+  "appId": "com.jacc.agentdeck",
+  "appName": "Agent Deck",
+  "webDir": "www",
+  "backgroundColor": "#08090a",
+  "ios": { "contentInset": "never" }
+}

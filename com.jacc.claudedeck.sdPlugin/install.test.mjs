@@ -21,6 +21,8 @@ fs.mkdirSync(path.join(home, '.claude'));
 fs.writeFileSync(path.join(home, '.claude/settings.json'), JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'other' }] }] } }));
 const stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'stubs-'));
 fs.writeFileSync(path.join(stubs, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // the plugin's dependency install needs the network
+// The real ones would quit and reopen the person's own fifine app, and start a real background service.
+for (const tool of ['osascript', 'open', 'launchctl']) fs.writeFileSync(path.join(stubs, tool), `#!/bin/sh\necho "${tool} $@" >> "${stubs}/calls"\nexit 0\n`, { mode: 0o755 });
 const install = () => spawnSync('bash', [INSTALL], { env: { ...process.env, HOME: home, CODE: '/none', PATH: `${stubs}:${process.env.PATH}` }, encoding: 'utf8' }); // no VS Code step: it needs the network
 const read = f => fs.readFileSync(path.join(home, f), 'utf8');
 const countOf = (cfg, event, marker) =>
@@ -45,6 +47,17 @@ test('install.sh registers both tools\' hooks once, backs up what it changed, an
   assert.equal(read('.codex/config.toml.before-claude-deck'), TOML);
   assert.equal(JSON.parse(read('.claude/settings.json.before-claude-deck')).hooks.Stop.length, 1);
   assert.ok(!fs.existsSync(path.join(home, '.codex/hooks.json.before-claude-deck')), 'a new file has nothing to back up');
+});
+
+test('install.sh installs the background service as a copy outside the repo, with what it needs to run', () => {
+  const dir = path.join(home, 'Library/Application Support/AgentDeck');
+  for (const f of ['service.mjs', 'host/join.mjs', 'remote/phones-host.mjs', 'setup/app.js', 'setup/page.html', 'images/logo.svg', 'node_modules/ws/package.json']) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  assert.ok(!fs.existsSync(path.join(dir, 'node_modules/react')) && !fs.existsSync(path.join(dir, 'remote/fake-phone.mjs')));
+  const plist = path.join(home, 'Library/LaunchAgents/com.jacc.agentdeck.plist');
+  assert.equal(spawnSync('plutil', ['-lint', plist]).status, 0);
+  assert.ok(fs.readFileSync(plist, 'utf8').includes(`${dir}/service.mjs`));
+  assert.match(fs.readFileSync(path.join(stubs, 'calls'), 'utf8'), /launchctl bootstrap gui\/\d+ .*com\.jacc\.agentdeck\.plist/);
+  assert.equal(spawnSync(process.execPath, ['--check', path.join(dir, 'service.mjs')]).status, 0);
 });
 
 // A bad existing file must stop the whole install before anything is written: no half-installed tools.

@@ -63,7 +63,7 @@ const inWater = (sea, X, Y) => sea.keys.some(k => X >= ox(k) && X < ox(k) + KEY 
 // The still part of a key (water, light, sand, rocks), drawn once.
 function base(sea, k) {
   if (sea.base.has(k.context)) return sea.base.get(k.context);
-  const px = Buffer.alloc(KEY * KEY * 4);
+  const px = new Uint8Array(KEY * KEY * 4);
   const floor = sea.floor.get(k.context);
   for (let y = 0; y < KEY; y++) for (let x = 0; x < KEY; x++) {
     const X = ox(k) + x, Y = oy(k) + y, i = (y * KEY + x) * 4;
@@ -558,7 +558,7 @@ function drawEffects(px, k, seal) {
 // The key's pixels: its still water and seabed, then kelp, bubbles and the seal, with rounded corners.
 export function renderSeaKey(sea, seal, context) {
   const k = keyOf(sea, context);
-  const px = Buffer.from(base(sea, k));
+  const px = base(sea, k).slice();
   const f = sea.floor.get(context);
   if (f) for (const strand of f.kelp) drawKelp(px, k, strand, sea.clock);
   for (const b of sea.bubbles) drawBubble(px, k, b);

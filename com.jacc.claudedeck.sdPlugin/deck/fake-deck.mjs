@@ -16,9 +16,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // `sessions` are record objects, `config` goes to config.json, `autoKeys` is how many keys
 // without a folder to put on the deck; `keys` entries may name another `action`;
-// `seen` is the saved presses (seen.json); `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
-export async function startDeck({ sessions = [], config, seen, autoKeys = 5, keys, defaultPort = false } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-deck-'));
+// `env` adds to the plugin's environment; `home` reuses another deck's HOME; `seen` is the saved presses (seen.json); `defaultPort` leaves the setup port unset, so the plugin takes its own fixed one. Returns the deck, with `home` (the plugin's HOME).
+export async function startDeck({ sessions = [], config, seen, autoKeys = 5, keys, defaultPort = false, env = {}, home = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-deck-')) } = {}) {
   const deckDir = path.join(home, '.claude', 'deck');
   fs.mkdirSync(path.join(deckDir, 'sessions'), { recursive: true });
   const put = s => fs.writeFileSync(path.join(deckDir, 'sessions', `${s.id}.json`), JSON.stringify(s));
@@ -49,16 +48,16 @@ export async function startDeck({ sessions = [], config, seen, autoKeys = 5, key
     });
   });
   await new Promise(r => wss.on('listening', r));
-  const setupPort = await freePort();
+  const setupPort = await freePort(), phonePort = await freePort();
   const actionOf = new Map(layout.map(k => [k.context, k.action ?? SESSION]));
   const child = spawn(process.execPath, [INDEX, '-port', String(wss.address().port), '-pluginUUID', 'u',
     '-registerEvent', 'registerPlugin', '-info', '{}'],
-  { env: { ...process.env, HOME: home, DECK_TEST: '1', DECK_OPENER: opener, DECK_CODE: opener, DECK_OSASCRIPT: opener, DECK_CHATGPT_APP: home, DECK_CHROME: '/nonexistent/Chrome.app', DECK_CLOCK: clockFile, ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }) }, stdio: 'inherit' });
+  { env: { ...process.env, HOME: home, DECK_TEST: '1', DECK_OPENER: opener, DECK_CODE: opener, DECK_OSASCRIPT: opener, DECK_CHATGPT_APP: home, DECK_CHROME: '/nonexistent/Chrome.app', DECK_CLOCK: clockFile, DECK_PHONE_PORT: String(phonePort), DECK_TAILSCALE: '/nonexistent/tailscale', ...(defaultPort ? {} : { DECK_SETUP_PORT: String(setupPort) }), ...env }, stdio: 'inherit' });
 
   const send = (event, context) => [...wss.clients].forEach(ws =>
     ws.send(JSON.stringify({ event, action: actionOf.get(context) ?? SESSION, context, payload: {} })));
   const deck = {
-    home, deckDir, put, images, titles, pid: child.pid,
+    home, deckDir, put, images, titles, pid: child.pid, phonePort, setupPort,
     setupUrl: `http://127.0.0.1:${setupPort}/`,
     // a request to the setup page's server; the body, when given, is sent as JSON
     async api(path, { body, headers = {} } = {}) {

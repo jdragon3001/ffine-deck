@@ -69,9 +69,18 @@ export function knownRepos() {
   return [...latest].filter(([repo]) => fs.existsSync(repo)).sort((a, b) => b[1] - a[1]).map(([repo]) => repo);
 }
 
-// `launch(kind, repo)` starts something new (see sessions/launcher.mjs).
-export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real: false, keys: [] }), launch = () => {} }) {
-  const server = http.createServer(async (req, res) => {
+// Throws unless `body` ({ kind, repo, open }) is something that may be started.
+export function checkLaunch(body) {
+  if (!LAUNCH_KINDS.includes(body?.kind)) throw new Error('unknown kind');
+  if (body.repo != null && !knownRepos().includes(body.repo)) throw new Error('unknown repo');
+  if (body.open != null && !['terminal', 'tab', 'app'].includes(body.open)) throw new Error('unknown place to open');
+}
+
+// `launch(kind, repo)` starts something new (see sessions/launcher.mjs). `server`, when given, is already
+// listening. `phone` answers the page's phone section: { state(), post: { '/api/phone/...': body => result } }.
+export function serveSetup({ port = DEFAULT_PORT, server: own = null, keys, preview = () => ({ real: false, keys: [] }), launch = () => {}, phone = null }) {
+  const server = own ?? http.createServer();
+  server.on('request', async (req, res) => {
     // A web page on another origin, or a DNS name pointed at this Mac (rebinding), is refused.
     const selves = [`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]; // both name this Mac
     const { host, origin } = req.headers;
@@ -107,14 +116,15 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
     }
     if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
     if (method === 'GET' && url === '/api/repos') return json(res, 200, { repos: knownRepos() });
-    if (method !== 'POST' || !['/api/config', '/api/remove', '/api/logo', '/api/launch'].includes(url)) return json(res, 404, { error: 'not found' });
+    if (method === 'GET' && url === '/api/phone' && phone) return json(res, 200, await phone.state());
+    const phonePost = phone && Object.hasOwn(phone.post, url) ? phone.post[url] : null;
+    if (method !== 'POST' || !(phonePost || ['/api/config', '/api/remove', '/api/logo', '/api/launch'].includes(url))) return json(res, 404, { error: 'not found' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'send JSON' });
     try {
       const body = await readBody(req, url === '/api/logo' ? MAX_LOGO_BODY : MAX_BODY);
+      if (phonePost) return json(res, 200, await phonePost(body) ?? { ok: true });
       if (url === '/api/launch') {
-        if (!LAUNCH_KINDS.includes(body?.kind)) throw new Error('unknown kind');
-        if (body.repo != null && !knownRepos().includes(body.repo)) throw new Error('unknown repo');
-        if (body.open != null && !['terminal', 'tab', 'app'].includes(body.open)) throw new Error('unknown place to open');
+        checkLaunch(body);
         launch(body.kind, body.repo ?? null, body.open ?? null);
       } else if (url === '/api/logo') setLogo(body);
       else if (url === '/api/config') setConfig(body);
@@ -126,6 +136,6 @@ export function serveSetup({ port = DEFAULT_PORT, keys, preview = () => ({ real:
     }
   });
   server.on('error', e => console.error(`setup page not served: ${e.message}`)); // e.g. the port is taken
-  server.listen(port, '127.0.0.1');
+  if (!own) server.listen(port, '127.0.0.1');
   return server;
 }

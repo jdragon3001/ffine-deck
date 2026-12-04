@@ -170,6 +170,12 @@
     .dot.gone { background: transparent; box-shadow: inset 0 0 0 1px var(--faint); }
     .tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--raised); color: var(--muted); font-size: 11px; line-height: 18px; margin-left: 6px; font-weight: 400; }
 
+    .row.pair { align-items: center; gap: 20px; padding: 16px; }
+    .qr { flex: none; width: 168px; height: 168px; border-radius: 10px; overflow: hidden; background: #fff; }
+    .qr svg { display: block; width: 100%; height: 100%; }
+    .error { color: var(--red); }
+    code { font: 12px "SF Mono", ui-monospace, monospace; color: var(--text); user-select: all; }
+
     /* The New key's picker (/new), sized for a small window */
     .picker { width: 440px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 14px; }
     body:has(.picker) { overflow: hidden; }

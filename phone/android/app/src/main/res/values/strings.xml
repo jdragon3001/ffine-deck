@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Agent Deck</string>
+    <string name="title_activity_main">Agent Deck</string>
+    <string name="package_name">com.jacc.agentdeck</string>
+    <string name="custom_url_scheme">com.jacc.agentdeck</string>
+</resources>

@@ -16,8 +16,5 @@ export function connect(onEvent) {
     try { onEvent(JSON.parse(raw.toString())); } catch (e) { console.error(e); }
   });
   const send = msg => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
-  return {
-    setImage: (context, image) => send({ event: 'setImage', context, payload: { image, target: 0 } }),
-    setTitle: (context, title) => send({ event: 'setTitle', context, payload: { title, target: 0 } }),
-  };
+  return { send };
 }

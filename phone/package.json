@@ -1,0 +1,22 @@
+{
+  "name": "agent-deck-phone",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "sync": "node build.mjs && cap sync",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.0.0",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/ios": "9.0.0",
+    "@capacitor/push-notifications": "9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.0.0"
+  }
+}

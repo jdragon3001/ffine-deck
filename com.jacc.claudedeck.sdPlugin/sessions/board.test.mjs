@@ -160,3 +160,12 @@ test('a finished session shows working while its own subagents or headless runs 
   assert.equal(withBackground([lead, builder('b1', 'done')]).find(x => x.id === 'lead').state, 'done', 'builders finished: done');
   assert.equal(withBackground([tt('agents', 300, { agents: ['a1'] }), simple]).find(x => x.id === 'agents').state, 'working', 'a subagent still running');
 });
+
+test('a chat still working after an hour with no update has settled: idle, and it leaves like any quiet session', () => {
+  const now = Date.now();
+  const chat = (id, hours) => ({ id, tool: 'claude', where: 'chat', device: 'cloud', state: 'working', updatedAt: now - hours * 3600e3 });
+  const out = visible([chat('fresh', 0.5), chat('stuck', 3), chat('gone', 48)], { now, on: ['claude:chat'] });
+  assert.deepEqual(out.map(s => [s.id, s.state]), [['fresh', 'working'], ['stuck', 'idle']]);
+  const local = { id: 'l', tool: 'claude', where: 'local', device: 'mac', state: 'working', updatedAt: now - 48 * 3600e3 };
+  assert.equal(visible([local], { now })[0].state, 'working'); // only polled chats: a terminal session reports its own end
+});
