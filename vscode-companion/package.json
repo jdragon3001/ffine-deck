@@ -4,7 +4,7 @@
   "description": "Lets the fifine Control Deck jump to the VS Code window, terminal or Claude tab that runs a session, and start new ones in a chosen folder.",
   "publisher": "jacc",
   "version": "0.4.0",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "engines": { "vscode": "^1.90.0" },
   "main": "./extension.js",
