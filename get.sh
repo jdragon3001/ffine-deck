@@ -1,7 +1,8 @@
 #!/bin/bash
 # Sets up Agent Deck from nothing: downloads the project into ~/.agent-deck and runs its installer.
 #   curl -fsSL https://raw.githubusercontent.com/jdragon3001/ffine-deck/claude-status/get.sh | bash
-# Run the same line again to update. Everything sits in one function, so a download cut short runs nothing.
+# Run the same line again to update: that replaces ~/.agent-deck, which holds only the program. The person's settings,
+# logos and sessions are in ~/.claude/deck (see sessions/store.mjs), which is never touched. Everything sits in one function, so a download cut short runs nothing.
 set -euo pipefail
 
 main() {

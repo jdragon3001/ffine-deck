@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { DECK_DIR } from './sessions/store.mjs';
 
 const INSTALL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'install.sh');
 const NOTIFY = 'notify = [ "/Users/x/Computer Use.app/Contents/MacOS/Client", "turn-ended" ]';
@@ -128,14 +129,18 @@ const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'archive-')), 'p
 spawnSync('tar', ['-czf', archive, '-s', ',^\\.,ffine-deck-main,', '--exclude', './.git', '--exclude', 'node_modules', '--exclude', './phone/ios', '--exclude', './phone/android', '.'], { cwd: REPO });
 const get = (h, source = archive, extra = {}) => spawnSync('/bin/bash', { input: fs.readFileSync(path.join(REPO, 'get.sh')), env: env(h, { AGENT_DECK_SOURCE: `file://${source}`, ...extra }), encoding: 'utf8' });
 
-test('the pasted line downloads the project to ~/.agent-deck and installs from there; again, it updates', () => {
-  const h = mac();
+test('the pasted line downloads the project to ~/.agent-deck and installs from there; again, it updates and keeps the settings and logos', () => {
+  const h = mac(), own = { 'config.json': '{"pet":"seal","nicknames":{"a":"B"}}', 'logos/a-1.png': 'a logo', 'seen.json': '{}' };
+  assert.ok(DECK_DIR.endsWith('/.claude/deck'), 'where the deck keeps them');
+  fs.mkdirSync(path.join(h, '.claude/deck/logos'), { recursive: true });
+  for (const [f, text] of Object.entries(own)) fs.writeFileSync(path.join(h, '.claude/deck', f), text);
   for (let run = 1; run <= 2; run++) {
     const r = get(h);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Done\. Your deck is working/);
     assert.ok(!fs.existsSync(path.join(h, '.agent-deck/leftover')), 'the older copy is gone');
     fs.writeFileSync(path.join(h, '.agent-deck/leftover'), '');
+    for (const [f, text] of Object.entries(own)) assert.equal(fs.readFileSync(path.join(h, '.claude/deck', f), 'utf8'), text, f);
   }
   assert.equal(fs.realpathSync(path.join(h, STREAMDOCK, 'plugins/com.jacc.claudedeck.sdPlugin')), fs.realpathSync(path.join(h, '.agent-deck/com.jacc.claudedeck.sdPlugin')));
   assert.ok(!fs.existsSync(path.join(h, '.agent-deck/phone')));
