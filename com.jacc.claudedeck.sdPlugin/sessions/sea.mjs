@@ -2,8 +2,8 @@
 // KEY px square, GAP px apart, positions in deck pixels): pale blue at the surface, deepening gradually
 // (deeper the more rows are open), soft light rays, a bright wavy surface on the top row, and a seabed
 // (sand, rocks, swaying kelp) on every empty key with no empty key below it. Bubbles drift up and pop at
-// the surface. The seal is drawn from smooth shapes, not pixels, so it can roll, loop and turn gracefully:
-// a plump grey body with a pale belly, big eyes, whiskers, fluttering back flippers and a paddling front one.
+// the surface. All of it is pixel art like the other pets, in cells of CELL px with flat colours and dark
+// outlines. The seal is a 3D shape looked up once per cell, so it can still roll, loop and turn.
 //
 // layoutSea(keys)                 the water and seabed for the empty keys ({ context, row, column }), or null
 // createSeal(rand)                a seal
@@ -28,12 +28,21 @@ function seeded(text) { // a small repeatable random per key, so its rocks and k
 }
 
 // Colours
-const SURFACE = [184, 233, 255], DEEP = [38, 118, 190];
-const SAND = [240, 219, 168], SAND_DEEP = [212, 185, 128], SAND_DOT = [196, 166, 112];
-const ROCK = [126, 136, 146], ROCK_LIT = [170, 180, 190], ROCK_DARK = [92, 100, 110];
-const KELP = [84, 168, 104], KELP_DARK = [46, 116, 72];
-const SEAL = { back: [122, 139, 156], belly: [228, 235, 240], spot: [98, 114, 130], edge: [56, 68, 84], eye: [22, 28, 38],
-  nose: [40, 44, 54], blush: [255, 146, 168], flipper: [104, 120, 137], muzzle: [212, 222, 230] };
+export const CELL = 3, CELLS = KEY / CELL;
+const SURFACE = [178, 230, 252], DEEP = [38, 112, 184], WATER_STEPS = 9;
+const FOAM = [255, 255, 255], FOAM_SOFT = [222, 246, 255];
+const SAND = [240, 217, 160], SAND_LIT = [253, 238, 196], SAND_DEEP = [219, 189, 128];
+const ROCK = [134, 144, 158], ROCK_LIT = [176, 186, 198], ROCK_EDGE = [62, 70, 88];
+const KELP = [86, 178, 102], KELP_LIT = [146, 216, 130], KELP_EDGE = [28, 84, 66];
+const SEAL = { lit: [176, 192, 208], back: [138, 156, 176], shade: [106, 123, 145], belly: [240, 244, 247], bellyShade: [204, 215, 226],
+  flipper: [92, 108, 130], edge: [38, 46, 64], eye: [24, 26, 38], blush: [255, 158, 176] };
+
+// One cell of a key, in its own columns and rows.
+function dot(px, cx, cy, c) {
+  if (cx < 0 || cy < 0 || cx >= CELLS || cy >= CELLS) return;
+  for (let y = cy * CELL; y < (cy + 1) * CELL; y++) for (let x = cx * CELL; x < (cx + 1) * CELL; x++) px.set([c[0], c[1], c[2], 255], (y * KEY + x) * 4);
+}
+const cellOf = v => Math.floor(v / CELL);
 
 // ---------------------------------------------------------------------------------------------------
 // The water and seabed for a set of empty keys.
@@ -64,37 +73,37 @@ const inWater = (sea, X, Y) => sea.keys.some(k => X >= ox(k) && X < ox(k) + KEY 
 function base(sea, k) {
   if (sea.base.has(k.context)) return sea.base.get(k.context);
   const px = new Uint8Array(KEY * KEY * 4);
+  for (let cy = 0; cy < CELLS; cy++) for (let cx = 0; cx < CELLS; cx++) {
+    const X = ox(k) + (cx + 0.5) * CELL, Y = oy(k) + (cy + 0.5) * CELL;
+    // Bands of blue, each dotting into the next.
+    const at = clamp((Y - sea.top) / (sea.bottom - sea.top)) * Math.min(1, sea.depth) * WATER_STEPS, part = at % 1;
+    let step = Math.floor(at);
+    if (part > 0.86 && (cx + cy) % 2 === 0) step++;
+    if (at < WATER_STEPS * 0.45 && Math.sin((X * 0.62 + Y * 0.28) / 23) > 0.94) step -= 0.6; // slanting light
+    let c = mixc(SURFACE, DEEP, clamp(step / WATER_STEPS));
+    if (k.row * PITCH === sea.top) { // the wavy surface
+      const s = 1 + Math.round(1 + Math.sin(X * 0.075) * 0.9 + Math.sin(X * 0.031 + 2) * 0.6);
+      if (cy < s) c = FOAM_SOFT;
+      if (cy === s) c = FOAM;
+    }
+    dot(px, cx, cy, c.map(Math.round));
+  }
   const floor = sea.floor.get(k.context);
-  for (let y = 0; y < KEY; y++) for (let x = 0; x < KEY; x++) {
-    const X = ox(k) + x, Y = oy(k) + y, i = (y * KEY + x) * 4;
-    const t = clamp((Y - sea.top) / (sea.bottom - sea.top)) * Math.min(1, sea.depth);
-    let c = mixc(SURFACE, DEEP, smooth(0, 1, t) * 0.92);
-    // Soft diagonal light rays, fading with depth.
-    const ray = Math.max(0, Math.sin((X * 0.62 + Y * 0.28) / 23)) ** 6 * (1 - t) * 0.10;
-    c = mixc(c, [255, 255, 255], ray);
-    // A bright, gently wavy surface along the top of the top row.
-    if (k.row * PITCH === sea.top) {
-      const s = 4 + Math.sin(X * 0.055) * 1.6 + Math.sin(X * 0.017 + 2) * 1.2;
-      if (y < s) c = mixc(c, [235, 250, 255], 0.45);
-      c = mixc(c, [255, 255, 255], clamp(1 - Math.abs(y - s) / 1.4) * 0.7);
-    }
-    if (floor) {
-      for (const r of floor.rocks) { // rocks bedded in the sand, lit from above left
-        const cy = oy(k) + KEY - 12, d = Math.hypot((X - r.x) / r.rx, (Y - cy) / r.ry);
-        if (d < 1) {
-          const lit = clamp(((r.x - X) / r.rx + (cy - Y) / r.ry) * 0.5 + 0.35);
-          c = mixc(c, mixc(ROCK_DARK, ROCK_LIT, lit), clamp((1 - d) * r.ry));
-        }
-      }
-      const st = sandTop(k, X);
-      if (Y > st - 1) {
-        const a = clamp(Y - st + 1);
-        let sc = mixc(SAND, SAND_DEEP, clamp((Y - st) / 15));
-        if (((X * 73856093) ^ (Y * 19349663)) % 23 === 0) sc = SAND_DOT; // speckles
-        c = mixc(c, sc, a);
+  if (floor) {
+    for (const r of floor.rocks) {
+      const inside = (cx, cy) => Math.hypot((ox(k) + (cx + 0.5) * CELL - r.x) / r.rx, ((cy + 0.5) * CELL - (KEY - 19)) / r.ry) < 1;
+      for (let cy = CELLS - 14; cy < CELLS; cy++) for (let cx = 0; cx < CELLS; cx++) {
+        if (inside(cx, cy)) dot(px, cx, cy, !inside(cx - 1, cy - 2) ? ROCK_LIT : ROCK);
+        else if (inside(cx - 1, cy) || inside(cx + 1, cy) || inside(cx, cy + 1)) dot(px, cx, cy, ROCK_EDGE);
       }
     }
-    px.set([Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), 255], i);
+    for (let cx = 0; cx < CELLS; cx++) {
+      const top = cellOf(sandTop(k, ox(k) + (cx + 0.5) * CELL) - oy(k));
+      for (let cy = top; cy < CELLS; cy++) {
+        const speck = (((ox(k) / CELL | 0) + cx) * 7 + cy * 13) % 19 === 0;
+        dot(px, cx, cy, cy === top ? SAND_LIT : speck || cy >= CELLS - 1 ? SAND_DEEP : SAND);
+      }
+    }
   }
   sea.base.set(k.context, px);
   return px;
@@ -340,16 +349,25 @@ export function stepSea(sea, seal, dt, rand = Math.random) {
 // ---------------------------------------------------------------------------------------------------
 // What changes on a key from moment to moment, so it is only redrawn when needed.
 
+// The seal as drawn: its place on the cell grid, and its angles and strokes in steps, like frames.
+const stepTo = (v, n) => Math.round(v / (2 * Math.PI) * n) * (2 * Math.PI / n);
+function pose(seal) {
+  const flat = Math.abs(wrap(seal.roll)) < 0.55; // banking into a turn is too slight to show
+  return { x: Math.round(seal.x / CELL) * CELL, y: Math.round(seal.y / CELL) * CELL,
+    yaw: stepTo(seal.yaw, 8), pitch: stepTo(seal.pitch, 16), roll: flat ? 0 : stepTo(seal.roll, 8),
+    phase: stepTo(seal.phase % (2 * Math.PI), 6), paddle: stepTo((seal.phase * 0.5) % (2 * Math.PI), 6),
+    shut: seal.blink > 0 || seal.mode === 'sleep' };
+}
+const kelpTime = sea => Math.floor(sea.clock / 200) * 200;
+
 export function signature(sea, seal, context) {
   const k = keyOf(sea, context);
   if (!k) return '';
   const parts = [sea.id];
-  const f = sea.floor.get(context);
-  if (f?.kelp.length) parts.push(Math.floor(sea.clock / 120)); // kelp sways at about 8 frames a second
-  for (const b of sea.bubbles) if (b.x > ox(k) - 8 && b.x < ox(k) + KEY + 8 && b.y > oy(k) - 8 && b.y < oy(k) + KEY + 8) parts.push(`${Math.round(b.x)},${Math.round(b.y)},${b.popped ? Math.round(b.age / 40) : ''}`);
+  if (sea.floor.get(context)?.kelp.length) parts.push(kelpTime(sea));
+  for (const b of sea.bubbles) if (b.x > ox(k) - 12 && b.x < ox(k) + KEY + 12 && b.y > oy(k) - 12 && b.y < oy(k) + KEY + 12) parts.push(`${cellOf(b.x - ox(k))},${cellOf(b.y - oy(k))},${b.popped ? Math.floor(b.age / 90) : ''}`);
   if (seal?.x != null && seal.x > ox(k) - 60 && seal.x < ox(k) + KEY + 60 && seal.y > oy(k) - 60 && seal.y < oy(k) + KEY + 60) {
-    parts.push(seal.x.toFixed(0), seal.y.toFixed(0), seal.yaw.toFixed(2), seal.pitch.toFixed(2), seal.roll.toFixed(2), (seal.phase % 6.283).toFixed(1), seal.blink > 0 ? 'b' : '', seal.mode,
-      seal.fx.map(x => `${x.name}${Math.round(x.age / 60)}`).join());
+    parts.push(JSON.stringify(pose(seal)), seal.face, seal.fx.map(x => `${x.name}${Math.floor(x.age / 120)}`).join());
   }
   return parts.join(';');
 }
@@ -357,201 +375,136 @@ export function signature(sea, seal, context) {
 // ---------------------------------------------------------------------------------------------------
 // Drawing.
 
-const sdEllipse = (x, y, rx, ry) => (Math.hypot(x / rx, y / ry) - 1) * Math.min(rx, ry);
 const smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k); return mix(b, a, h) - k * h * (1 - h); };
-const rot = (x, y, a) => [x * Math.cos(a) + y * Math.sin(a), -x * Math.sin(a) + y * Math.cos(a)];
-function segDist(px, py, ax, ay, bx, by) {
-  const vx = bx - ax, vy = by - ay, t = clamp(((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy));
-  return Math.hypot(px - ax - vx * t, py - ay - vy * t);
-}
 
-// Kelp: wide ribbons from the sand up, rippling in a wave that travels up from the base and grows towards
-// the tip, twisting as they go (the lighter front, then the darker back, turns to face you).
-const RIBBON = [104, 190, 118], RIBBON_BACK = [56, 132, 82], RIBBON_EDGE = [38, 100, 64];
+// Kelp: a stem swaying more towards its tip, with leaves to either side in turn.
 function drawKelp(px, k, strand, clock) {
-  const baseY = oy(k) + KEY - 13, h = strand.h, tipY = baseY - h;
-  const centre = s => strand.x + Math.sin(clock / 1100 + strand.phase - s * 3.1) * 9 * s ** 1.25 + Math.sin(clock / 1700 + strand.phase * 1.7 - s * 5) * 2.2 * s;
-  const twist = s => Math.cos(clock / 1300 + strand.phase - s * 4.2);
-  for (let y = Math.max(0, Math.floor(tipY - 2 - oy(k))); y < Math.min(KEY, Math.ceil(baseY - oy(k)) + 1); y++) {
-    const Y = oy(k) + y + 0.5, s = clamp((baseY - Y) / h), cx = centre(s), tw = twist(s);
-    const half = strand.w * 1.9 * (1 - 0.3 * s) * (0.42 + 0.58 * Math.abs(tw)) * smooth(1.02, 0.86, s);
-    for (let x = Math.max(0, Math.floor(cx - half - 2 - ox(k))); x < Math.min(KEY, Math.ceil(cx + half + 2 - ox(k))); x++) {
-      const X = ox(k) + x + 0.5, d = Math.abs(X - cx) - half, a = clamp(0.5 - d);
-      if (a <= 0) continue;
-      let col = mixc(RIBBON_BACK, RIBBON, (tw + 1) / 2);
-      col = mixc(col, [190, 238, 190], (1 - Math.abs(X - cx) / Math.max(half, 0.5)) ** 2 * 0.22 * Math.max(0, tw));
-      col = mixc(col, RIBBON_EDGE, clamp(1 + d / 1.2) * 0.5);
-      const i = (y * KEY + x) * 4;
-      for (let j = 0; j < 3; j++) px[i + j] = Math.round(px[i + j] * (1 - a) + col[j] * a);
+  const foot = CELLS - 5, tall = Math.round(strand.h / CELL), cells = new Map();
+  const put = (x, y, c) => cells.set(`${x},${y}`, [x, y, c]);
+  const stem = i => Math.round((strand.x - ox(k)) / CELL + Math.sin(clock / 1100 + strand.phase - i / tall * 3) * 2.6 * (i / tall) ** 1.2);
+  for (let i = 0; i <= tall; i++) {
+    const x = stem(i), y = foot - i;
+    if (i > 2 && i < tall - 1 && i % 4 === 0) {
+      const side = i % 8 ? 1 : -1, near = side > 0 ? x + 2 : x - 1;
+      put(near, y, KELP); put(near + side, y - 1, KELP); put(near + side, y, KELP); put(near + 2 * side, y - 1, KELP_LIT); put(near + 2 * side, y - 2, KELP_LIT);
     }
+    put(x, y, KELP_LIT);
+    if (i < tall) put(x + 1, y, KELP);
   }
+  for (const [x, y] of cells.values()) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!cells.has(`${x + dx},${y + dy}`)) dot(px, x + dx, y + dy, KELP_EDGE);
+  for (const [x, y, c] of cells.values()) dot(px, x, y, c);
 }
 
+const BUBBLES = [['w'], ['wl', 'lb'], ['.ll.', 'lw.l', 'l..l', '.ll.']]; // small to big
+const BUBBLE_COLORS = { w: [255, 255, 255], l: [214, 242, 255], b: [160, 214, 245] };
 function drawBubble(px, k, b) {
-  const cx = b.x - ox(k), cy = b.y - oy(k);
-  const R = b.popped ? b.r + b.age / 30 : b.r, fade = b.popped ? 1 - b.age / 260 : 1;
-  for (let y = Math.max(0, Math.floor(cy - R - 2)); y < Math.min(KEY, Math.ceil(cy + R + 2)); y++) {
-    for (let x = Math.max(0, Math.floor(cx - R - 2)); x < Math.min(KEY, Math.ceil(cx + R + 2)); x++) {
-      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy), i = (y * KEY + x) * 4;
-      const rim = clamp(1 - Math.abs(d - R) / 0.9) * 0.75 * fade;
-      const fill = b.popped ? 0 : clamp(R - d) * 0.18;
-      const glint = b.popped ? 0 : clamp(1 - Math.hypot(x + 0.5 - (cx - R * 0.4), y + 0.5 - (cy - R * 0.4)) / Math.max(0.8, R * 0.35));
-      const a = Math.max(rim, fill, glint * 0.9);
-      if (a <= 0) continue;
-      const col = glint > rim ? [255, 255, 255] : [225, 246, 255];
-      for (let j = 0; j < 3; j++) px[i + j] = Math.round(px[i + j] * (1 - a) + col[j] * a);
-    }
+  const cx = cellOf(b.x - ox(k)), cy = cellOf(b.y - oy(k));
+  if (b.popped) { // four drops flying apart
+    const d = 1 + Math.floor(b.age / 90);
+    for (const [x, y] of [[-d, -d], [d, -d], [-d, d], [d, d]]) dot(px, cx + x, cy + y, BUBBLE_COLORS.l);
+    return;
   }
+  const rows = BUBBLES[b.r < 1.9 ? 0 : b.r < 3.2 ? 1 : 2], half = rows.length >> 1;
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') dot(px, cx + x - half, cy + y - half, BUBBLE_COLORS[c]); }));
 }
 
-// The seal in 3D, in its own frame: x towards its nose, y towards its belly, z out of its right side.
-// It is smoothly blended ellipsoids (body, a big round head, muzzle, hips, two back flippers) with two
-// front flippers, traced per pixel and lit from above in front; markings are painted where the ray lands.
+// The seal in 3D, in its own frame: x towards its nose, y towards its belly, z out of its right side:
+// blended ellipsoids for the body, a big round head, muzzle, hips and two back flippers, and two front
+// flippers. Each cell takes one flat colour from where its ray lands; the face is set on top in whole cells.
 const sq = Math.sqrt;
 function sdE3(x, y, z, rx, ry, rz) { // an ellipsoid's distance (a close bound)
   const ax = x / rx, ay = y / ry, az = z / rz, bx = ax / rx, by = ay / ry, bz = az / rz;
   const k0 = sq(ax * ax + ay * ay + az * az), k1 = sq(bx * bx + by * by + bz * bz);
   return k1 > 0 ? k0 * (k0 - 1) / k1 : -Math.min(rx, ry, rz);
 }
-const HEAD = [16, -3.5, 0], HEAD_R = 13.4;
+const HEAD = [17, -5, 0], HEAD_R = 15;
 function sealBody(x, y, z, a) {
   y += Math.sin(a.phase - x * 0.1) * a.bend * smooth(4, -34, x); // the swimming wave, growing to the tail
-  let d = sdE3(x, y - 1, z, 20, 13.5, 13);
+  let d = sdE3(x + 2, y - 3, z, 22, 16, 15);
   const hx = x - HEAD[0], hy = y - HEAD[1];
-  d = smin(d, sq(hx * hx + hy * hy + z * z) - HEAD_R, 6);
-  d = smin(d, sdE3(x - 27, y - 1.2, z, 5.8, 4.4, 5.4), 3.5);
-  d = smin(d, sdE3(x + 18, y - 2, z, 12, 7, 7.6), 7);
-  // Back flippers: a pair trailing behind, splayed a little sideways, fluttering up and down together.
-  const fy = y - 2 - a.flutter * 2.2 * clamp(-(x + 26) / 10);
-  for (let side = -1; side <= 1; side += 2) {
-    const fx0 = x + 32, fz0 = z - side * 3, c = a.splayC, sn = side * a.splayS;
-    const fx = fx0 * c - fz0 * sn, fz = fx0 * sn + fz0 * c;
-    d = smin(d, sdE3(fx, fy, fz, 7.5, 2.3, 3.6 + clamp(-fx / 6) * 1.8), 2.2);
+  d = smin(d, sq(hx * hx + hy * hy + z * z) - HEAD_R, 4);
+  d = smin(d, sdE3(x - 29.5, y, z, 5.5, 5.5, 8), 1.5);
+  d = smin(d, sdE3(x + 21, y - 3, z, 12, 8, 8.5), 6);
+  const fy = y - 1 - a.flutter * 3 * clamp(-(x + 26) / 10);
+  for (let side = -1; side <= 1; side += 2) { // back flippers, splayed and fluttering together
+    const fx0 = x + 35, fz0 = z - side * 4, c = a.splayC, sn = side * a.splayS;
+    d = smin(d, sdE3(fx0 * c - fz0 * sn, fy, fx0 * sn + fz0 * c, 8, 4, 5), 1.5);
   }
   return d;
 }
 function sealFlippers(x, y, z, a) { // front flippers, one each side, paddling
-  const px = x - 4, py = y - 8.5, u = px * a.padC + py * a.padS, v = -px * a.padS + py * a.padC;
-  return Math.min(sdE3(u, v - 4.2, z - 11, 3.3, 7.6, 2.1), sdE3(u, v - 4.2, z + 11, 3.3, 7.6, 2.1));
+  const px = x - 1, py = y - 8, u = px * a.padC + py * a.padS, v = -px * a.padS + py * a.padC;
+  return Math.min(sdE3(u, v - 6, z - 14, 4.5, 10, 3), sdE3(u, v - 6, z + 14, 4.5, 10, 3));
 }
-const sealScene = (x, y, z, a) => Math.min(sealBody(x, y, z, a), sealFlippers(x, y, z, a));
 
-// Points on the head's surface, for eyes and cheeks: from the head's centre towards (dx, dy, dz).
+// Points on the head, for the eyes and cheeks: from its centre towards (dx, dy, dz).
 const onHead = (dx, dy, dz) => { const n = Math.hypot(dx, dy, dz); return [HEAD[0] + dx / n * HEAD_R, HEAD[1] + dy / n * HEAD_R, dz / n * HEAD_R]; };
-const EYE = onHead(6.4, -2.8, 7.4), SPARK = onHead(7.2, -3.8, 6.9), SPARK2 = onHead(5.6, -1.9, 7.8), CHEEK = onHead(5, 4.6, 8); // forward enough to see both from the front
-const d3 = (x, y, z, p, side) => { const a = x - p[0], b = y - p[1], c = z - side * p[2]; return sq(a * a + b * b + c * c); };
-
-// The colour of its surface at a point (body frame): back and belly, spots, muzzle, cheeks, eyes, nose, mouth.
-function sealColour(x, y, z, a, flipper) {
-  if (flipper) return SEAL.flipper;
-  let c = mixc(SEAL.back, SEAL.belly, smooth(-4, 9, y));
-  for (const [sx, sy, sz, r] of [[-3, -12.5, 4, 1.9], [7, -12, -5, 1.4], [-12, -9, -7, 1.6], [-20, -6, 5, 1.3], [2, -13, -1, 1.2]]) {
-    c = mixc(c, SEAL.spot, clamp(r + 0.6 - Math.hypot(x - sx, y - sy, z - sz)) * 0.5);
-  }
-  c = mixc(c, SEAL.muzzle, clamp(1.4 - (Math.hypot((x - 27.5) / 5.4, (y - 1.8) / 4, z / 5.2) - 1) * 4) * 0.75);
-  for (let side = -1; side <= 1; side += 2) {
-    c = mixc(c, SEAL.blush, clamp(3.6 - d3(x, y, z, CHEEK, side)) * 0.45);
-    // Eyes: big and dark with two sparkles; a thin closed line in a blink.
-    if (a.blink) c = mixc(c, SEAL.eye, clamp(0.9 - Math.abs(y - EYE[1])) * clamp(3.6 - Math.hypot(x - EYE[0], z - side * EYE[2])));
-    else {
-      c = mixc(c, SEAL.eye, clamp(3.9 - d3(x, y, z, EYE, side)));
-      c = mixc(c, [255, 255, 255], clamp(1.5 - d3(x, y, z, SPARK, side)));
-      c = mixc(c, [255, 255, 255], clamp(0.9 - d3(x, y, z, SPARK2, side)) * 0.8);
-    }
-    // Whisker spots on the sides of the muzzle.
-    for (const w of [[28.4, 2.6, 4.4], [29.8, 1.2, 4.6], [27.8, 3.9, 3.9]]) c = mixc(c, SEAL.edge, clamp(0.85 - d3(x, y, z, w, side)) * 0.6);
-  }
-  c = mixc(c, SEAL.nose, clamp(2.4 - Math.hypot((x - 32.6) / 1.2, y - 0.4, z / 1.4)));
-  if (Math.abs(z) < 2.4) c = mixc(c, SEAL.edge, clamp(0.75 - Math.min(segDist(x, y, 29.8, 3.4, 31.2, 4.4), segDist(x, y, 31.2, 4.4, 32.6, 3.4))) * 0.8);
-  return c;
-}
-
-const LIGHT = (() => { const v = [-0.35, -0.75, 0.56], n = Math.hypot(...v); return v.map(x => x / n); })();
-const HALF = (() => { const v = [LIGHT[0], LIGHT[1], LIGHT[2] + 1], n = Math.hypot(...v); return v.map(x => x / n); })();
+const EYE = onHead(5, -2, 9), CHEEK = onHead(3.2, 5.5, 9), NOSE = [34, -1, 0];
 
 // Its rotation from its own frame to the screen (x right, y down, z towards you): yaw about the vertical
-// (towards you as it goes negative), then pitch (nose down positive), then roll about its length.
-function orientation(seal) {
-  const cy = Math.cos(seal.yaw), sy = Math.sin(seal.yaw), cp = Math.cos(seal.pitch), sp = Math.sin(seal.pitch), cr = Math.cos(seal.roll), sr = Math.sin(seal.roll);
-  const Rz = [[cp, -sp, 0], [sp, cp, 0], [0, 0, 1]], Rx = [[1, 0, 0], [0, cr, -sr], [0, sr, cr]], Ry = [[cy, 0, -sy], [0, 1, 0], [sy, 0, cy]];
+// (its face towards you as it goes negative), then pitch (nose down positive), then roll about its length.
+function orientation(p) {
+  const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), cp = Math.cos(p.pitch), sp = Math.sin(p.pitch), cr = Math.cos(p.roll), sr = Math.sin(p.roll);
+  const Rz = [[cp, -sp, 0], [sp, cp, 0], [0, 0, 1]], Rx = [[1, 0, 0], [0, cr, -sr], [0, sr, cr]], Ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]];
   const mul = (A, B) => A.map(r => [0, 1, 2].map(j => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
   return mul(Ry, mul(Rz, Rx));
 }
 
-function drawSeal(px, k, seal, sea) {
-  const cx = seal.x - ox(k), cy = seal.y - oy(k);
-  if (cx < -50 || cx > KEY + 50 || cy < -50 || cy > KEY + 50) return;
-  const M = orientation(seal);
-  const paddle = 0.95 + Math.sin(seal.phase * 0.5) * 0.42;
-  const a = { phase: seal.phase, flutter: Math.sin(seal.phase), bend: 1.1 + Math.min(2.2, seal.sp / 32), blink: seal.blink > 0 || seal.mode === 'sleep',
-    padC: Math.cos(paddle), padS: Math.sin(paddle), splayC: Math.cos(0.3), splayS: Math.sin(0.3) };
-  // The ray for a screen pixel, in the seal's frame: start o + t * dir. The seal lies within a capsule
-  // along its length (tail flippers to nose), so rays passing wide of it are skipped at once.
-  const D = [-M[2][0], -M[2][1], -M[2][2]];
-  const tint = mixc(SURFACE, DEEP, clamp((seal.y - sea.top) / (sea.bottom - sea.top)) * Math.min(1, sea.depth));
-  const R = 44, CAP0 = -42, CAP1 = 35, CAPR = 18;
-  for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(KEY, Math.ceil(cy + R)); y++) {
-    for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(KEY, Math.ceil(cx + R)); x++) {
-      const sx = x + 0.5 - cx, sy = y + 0.5 - cy;
-      if (sx * sx + sy * sy > R * R) continue;
-      // Ray origin in the seal's frame, from in front of it (z = R towards you).
-      const o0 = M[0][0] * sx + M[1][0] * sy + M[2][0] * R, o1 = M[0][1] * sx + M[1][1] * sy + M[2][1] * R, o2 = M[0][2] * sx + M[1][2] * sy + M[2][2] * R;
-      // Closest approach of the ray to the seal's axis segment: too far, and it misses (bar a soft edge).
-      const t0 = -(o0 * D[0] + o1 * D[1] + o2 * D[2]); // ray parameter nearest the seal's middle
-      let near = Infinity;
-      for (let s = CAP0; s <= CAP1; s += 7) { // sample the axis: cheap and plenty for a skip test
-        const ex = o0 + D[0] * t0 - s, ey = o1 + D[1] * t0, ez = o2 + D[2] * t0;
-        const along = ex * D[0] + ey * D[1] + ez * D[2];
-        const fx = ex - along * D[0], fy = ey - along * D[1], fz = ez - along * D[2];
-        near = Math.min(near, sq(fx * fx + fy * fy + fz * fz));
+function drawSeal(px, k, seal) {
+  const p = pose(seal), midX = Math.round((p.x - ox(k)) / CELL), midY = Math.round((p.y - oy(k)) / CELL), R = 16; // cells
+  if (midX < -R || midX > CELLS + R || midY < -R || midY > CELLS + R) return;
+  const M = orientation(p), pad = 0.95 + Math.sin(p.paddle) * 0.45;
+  const a = { phase: p.phase, flutter: Math.sin(p.phase), bend: 2.2, padC: Math.cos(pad), padS: Math.sin(pad), splayC: Math.cos(0.35), splayS: Math.sin(0.35) };
+  const D = [-M[2][0], -M[2][1], -M[2][2]], FAR = 48;
+  const colour = (cx, cy) => { // the cell's colour, or null where it misses the seal
+    const sx = (cx + 0.5) * CELL, sy = (cy + 0.5) * CELL;
+    const o = [0, 1, 2].map(j => M[0][j] * sx + M[1][j] * sy + M[2][j] * FAR);
+    for (let i = 0, t = 0; i < 48 && t < 2 * FAR; i++) {
+      const x = o[0] + D[0] * t, y = o[1] + D[1] * t, z = o[2] + D[2] * t;
+      const body = sealBody(x, y, z, a), flip = sealFlippers(x, y, z, a), d = Math.min(body, flip);
+      if (d < 0.3) {
+        if (flip < body) return SEAL.flipper;
+        const h = 0.5, n = [sealBody(x + h, y, z, a) - sealBody(x - h, y, z, a), sealBody(x, y + h, z, a) - sealBody(x, y - h, z, a), sealBody(x, y, z + h, a) - sealBody(x, y, z - h, a)];
+        const up = -(M[1][0] * n[0] + M[1][1] * n[1] + M[1][2] * n[2]) / (Math.hypot(...n) || 1); // 1 faces the surface, -1 the seabed
+        const pale = y > 6 || (x > 27 && y > -3.5); // belly and muzzle
+        if (pale) return up < -0.72 ? SEAL.bellyShade : SEAL.belly;
+        return up > 0.72 ? SEAL.lit : up < -0.45 ? SEAL.shade : SEAL.back;
       }
-      if (near > CAPR) continue;
-      let t = Math.max(0, t0 - 44), d = 0, minD = Infinity, hit = false; // the seal is about 80 long, whichever way it points
-      const tEnd = t0 + 44;
-      for (let i = 0; i < 40 && t < tEnd; i++) {
-        d = sealScene(o0 + D[0] * t, o1 + D[1] * t, o2 + D[2] * t, a);
-        if (d < minD) minD = d;
-        if (d < 0.25) { hit = true; break; }
-        t += Math.max(d * 0.92, 0.4);
-      }
-      const i4 = (y * KEY + x) * 4;
-      if (!hit) { // a soft dark edge just outside the silhouette
-        const e = clamp(1 - minD / 0.9) * 0.8;
-        if (e > 0) for (let j = 0; j < 3; j++) px[i4 + j] = Math.round(px[i4 + j] * (1 - e) + SEAL.edge[j] * e);
-        continue;
-      }
-      const p0 = o0 + D[0] * t, p1 = o1 + D[1] * t, p2 = o2 + D[2] * t;
-      const flipper = sealFlippers(p0, p1, p2, a) < sealBody(p0, p1, p2, a);
-      const f = flipper ? sealFlippers : sealBody, h = 0.5;
-      const n0 = f(p0 + h, p1, p2, a) - f(p0 - h, p1, p2, a), n1 = f(p0, p1 + h, p2, a) - f(p0, p1 - h, p2, a), n2 = f(p0, p1, p2 + h, a) - f(p0, p1, p2 - h, a);
-      const nl = sq(n0 * n0 + n1 * n1 + n2 * n2) || 1;
-      const sx3 = (M[0][0] * n0 + M[0][1] * n1 + M[0][2] * n2) / nl, sy3 = (M[1][0] * n0 + M[1][1] * n1 + M[1][2] * n2) / nl, sz3 = (M[2][0] * n0 + M[2][1] * n1 + M[2][2] * n2) / nl;
-      const diffuse = Math.max(0, sx3 * LIGHT[0] + sy3 * LIGHT[1] + sz3 * LIGHT[2]);
-      const spec = Math.max(0, sx3 * HALF[0] + sy3 * HALF[1] + sz3 * HALF[2]) ** 28 * 0.35;
-      let c = sealColour(p0, p1, p2, a, flipper);
-      c = c.map(v => v * (0.66 + 0.46 * diffuse));
-      c = mixc(c, SEAL.edge, smooth(0.38, 0.0, sz3) * 0.5); // darker towards the silhouette's rim
-      c = mixc(c, [255, 255, 255], spec);
-      c = mixc(c, tint, 0.1);
-      for (let j = 0; j < 3; j++) px[i4 + j] = Math.round(clamp(c[j], 0, 255));
+      t += Math.max(d * 0.9, 0.4);
     }
+    return null;
+  };
+  const cells = new Map();
+  for (let cy = -R; cy < R; cy++) for (let cx = -R; cx < R; cx++) {
+    if (Math.hypot(cx + 0.5, cy + 0.5) > R) continue;
+    const c = colour(cx, cy);
+    if (c) cells.set(`${cx},${cy}`, [cx, cy, c]);
   }
+  for (const [cx, cy] of cells.values()) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!cells.has(`${cx + dx},${cy + dy}`)) dot(px, midX + cx + dx, midY + cy + dy, SEAL.edge);
+  for (const [cx, cy, c] of cells.values()) dot(px, midX + cx, midY + cy, c);
+
+  // The face: each mark shows while its side of the head is towards you.
+  const mark = ([x, y, z], least, cellsOf) => {
+    const at = r => M[r][0] * x + M[r][1] * y + M[r][2] * z;
+    const facing = (at(2) - M[2][0] * HEAD[0] - M[2][1] * HEAD[1]) / HEAD_R;
+    if (facing < least) return;
+    const cx = Math.round(at(0) / CELL), cy = Math.round(at(1) / CELL);
+    for (const [dx, dy, c] of cellsOf) if (cells.has(`${cx + dx},${cy + dy}`)) dot(px, midX + cx + dx, midY + cy + dy, c);
+  };
+  const E = SEAL.eye, eye = p.shut ? [[-1, 0, E], [0, 0, E], [1, 0, E]] : [[-1, -1, FOAM], [0, -1, E], [-1, 0, E], [0, 0, E], [-1, 1, E], [0, 1, E]];
+  for (const side of [1, -1]) {
+    mark([CHEEK[0], CHEEK[1], side * CHEEK[2]], 0.35, [[-1, 0, SEAL.blush], [0, 0, SEAL.blush]]);
+    mark([EYE[0], EYE[1], side * EYE[2]], 0.2, eye);
+  }
+  mark(NOSE, -0.35, Math.abs(Math.sin(p.yaw)) > 0.9 ? [[-1, 0, E], [0, 0, E]] : [[Math.cos(p.yaw) * Math.cos(p.pitch) > 0.3 ? -1 : 0, 0, E]]);
 }
 
 function drawEffects(px, k, seal) {
   for (const f of seal.fx) {
-    if (f.age < 0) continue;
-    const p = f.age / f.life, rows = effect(f.name), S = 3;
-    const X = seal.x + (seal.face >= 0 ? 8 : -24) - ox(k), Y = seal.y - 34 - p * 16 - oy(k), alpha = p > 0.7 ? (1 - p) / 0.3 : 1;
-    rows.forEach((row, ry) => row.forEach((c, rx) => {
-      if (!c) return;
-      for (let dy = 0; dy < S; dy++) for (let dx = 0; dx < S; dx++) {
-        const x = Math.round(X + rx * S + dx), y = Math.round(Y + ry * S + dy);
-        if (x < 0 || y < 0 || x >= KEY || y >= KEY) continue;
-        const i = (y * KEY + x) * 4;
-        for (let j = 0; j < 3; j++) px[i + j] = Math.round(px[i + j] * (1 - alpha) + c[j] * alpha);
-      }
-    }));
+    const p = f.age / f.life;
+    if (p < 0 || (p > 0.8 && Math.floor(f.age / 120) % 2)) continue; // it flickers out
+    const cx = cellOf(seal.x + (seal.face >= 0 ? 8 : -24) - ox(k)), cy = cellOf(seal.y - 38 - Math.floor(p * 5) * CELL - oy(k));
+    effect(f.name).forEach((row, y) => row.forEach((c, x) => { if (c) dot(px, cx + x, cy + y, c); }));
   }
 }
 
@@ -560,9 +513,9 @@ export function renderSeaKey(sea, seal, context) {
   const k = keyOf(sea, context);
   const px = base(sea, k).slice();
   const f = sea.floor.get(context);
-  if (f) for (const strand of f.kelp) drawKelp(px, k, strand, sea.clock);
+  if (f) for (const strand of f.kelp) drawKelp(px, k, strand, kelpTime(sea));
   for (const b of sea.bubbles) drawBubble(px, k, b);
-  if (seal?.x != null) { drawSeal(px, k, seal, sea); drawEffects(px, k, seal); }
+  if (seal?.x != null) { drawSeal(px, k, seal); drawEffects(px, k, seal); }
   for (const [x0, y0] of [[0, 0], [KEY - 20, 0], [0, KEY - 20], [KEY - 20, KEY - 20]]) { // the key's rounded corners
     for (let y = y0; y < y0 + 20; y++) for (let x = x0; x < x0 + 20; x++) {
       const qx = Math.min(x + 0.5, KEY - x - 0.5), qy = Math.min(y + 0.5, KEY - y - 0.5);
