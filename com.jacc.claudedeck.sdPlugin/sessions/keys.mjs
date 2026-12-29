@@ -90,7 +90,9 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
         // A chat has no repo, so its key reads the chat's own title.
         const own = top.where === 'chat' ? top.title.slice(0, 18) : label(top.project, config.nicknames);
         const name = (config.names?.[top.id] || own) + (list.length > 1 ? ` ×${list.length}` : '');
-        const look = { state, badge: { cloud: 'cloud', chat: 'chat', local: 'code' }[top.where] ?? null, blink: !still && state === 'working' && blink,
+        // A project's own logo already says it is a coding session, so it needs no terminal prompt.
+        const code = ownLogo(projectName(top.project), config.logos) ? null : 'code';
+        const look = { state, badge: { cloud: 'cloud', chat: 'chat', local: code }[top.where] ?? null, blink: !still && state === 'working' && blink,
           logo: [top.tool, projectName(top.project)], description: top.title ?? '', bg: colorOf(projectName(top.project)) };
         faces.set(key.context, { image: face({ ...look, title: name }), title: name, look: { ...look, title: name }, id: top.id, chat: top.where === 'chat' });
       } else {
