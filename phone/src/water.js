@@ -1,7 +1,7 @@
 // The deck's pet, living on the phone's empty keys: the same code the Mac runs, drawn here so no frames cross the network.
 import { layoutSea, createSeal, stepSea, pressSea, noticeSea, signature, renderSeaKey } from '../../com.jacc.claudedeck.sdPlugin/sessions/sea.mjs';
 import { createPet, step, press, notice, overlay } from '../../com.jacc.claudedeck.sdPlugin/sessions/pet-life.mjs';
-import { keyPixels, SIZE } from '../../com.jacc.claudedeck.sdPlugin/sessions/key-pixels.mjs';
+import { keyPixels, hexRgb, SIZE } from '../../com.jacc.claudedeck.sdPlugin/sessions/key-pixels.mjs';
 
 const FRAME_MS = 66;
 const PETS = ['cat', 'dog', 'gecko', 'robot'];
@@ -20,7 +20,7 @@ export function createWater(canvases) {
       const sig = sea ? signature(sea, seal, k.context) : JSON.stringify([k.bg, over]);
       if (last.get(k.context) === sig || !canvases.get(k.context)) continue;
       last.set(k.context, sig);
-      put(k.context, sea ? renderSeaKey(sea, seal, k.context) : keyPixels({ state: 'empty', bg: k.bg, pet: over }));
+      put(k.context, sea ? renderSeaKey(sea, seal, k.context, k.bg ? hexRgb(k.bg) : undefined) : keyPixels({ state: 'empty', bg: k.bg, pet: over }));
     }
   }
   function tick(t) {
@@ -34,15 +34,15 @@ export function createWater(canvases) {
   }
   return {
     // The keys as laid out on this screen. The animal swims or walks on through a change.
-    set(petKind, keys) {
+    set(petKind, keys, water = true) { // without `water` the seal swims over the plain keys
       empty = keys.filter(k => k.kind === 'empty').map(k => ({ ...spot(k), bg: k.bg }));
       all = keys.map(spot);
-      const now = JSON.stringify([petKind, empty]);
+      const now = JSON.stringify([petKind, empty, water]);
       if (now !== shape) {
         shape = now;
         last = new Map();
         if (petKind !== kind) { kind = petKind; pet = PETS.includes(kind) ? createPet(kind) : null; seal = null; }
-        if (kind === 'seal') { sea = layoutSea(empty); seal ??= createSeal(); } else sea = null;
+        if (kind === 'seal') { sea = layoutSea(empty, water); seal ??= createSeal(); } else sea = null;
       }
       draw();
     },

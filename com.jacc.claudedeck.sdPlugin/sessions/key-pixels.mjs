@@ -23,7 +23,7 @@ function drawPet(pet, x, y, paint) {
     if (x >= f.x && y >= f.y && sy < f.rows.length && sx < f.rows[0].length) { const c = f.rows[sy][sx]; if (c) paint(c, f.alpha ?? 1); }
   }
 }
-const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+export const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const WIPE_EDGE = [255, 59, 71];
 const LABEL_BASE = 136; // the bottom of the name's box, 8 px above the key's edge
 // Relative luminance (0 black .. 1 white) of an sRGB colour.

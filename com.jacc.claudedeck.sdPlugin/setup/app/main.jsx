@@ -437,9 +437,11 @@ function App() {
               <option value="dog">Dog</option>
               <option value="gecko">Gecko</option>
               <option value="robot">Robot</option>
-              <option value="seal">Seal (aquarium)</option>
+              <option value="seal">Seal</option>
               <option value="none">None</option>
             </select></div>
+          {config.pet === 'seal' && <Toggle title="Aquarium" note="Water, sand and kelp on the empty keys. Off, the seal swims over the plain keys."
+            checked={config.aquarium !== false} onChange={on => save({ aquarium: on })} />}
           <div className="row"><span className="grow"><span className="name">Empty key colour</span>
             <small>Keys with no session. Click an empty key above to colour just that one.</small></span>
             <span className="inline" id="empty-color">

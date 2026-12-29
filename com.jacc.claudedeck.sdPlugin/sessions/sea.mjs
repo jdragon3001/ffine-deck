@@ -5,12 +5,13 @@
 // the surface. All of it is pixel art like the other pets, in cells of CELL px with flat colours and dark
 // outlines. The seal is a 3D shape looked up once per cell, so it can still roll, loop and turn.
 //
-// layoutSea(keys)                 the water and seabed for the empty keys ({ context, row, column }), or null
+// layoutSea(keys, water)          the water and seabed for the empty keys ({ context, row, column }), or null;
+//                                 with `water` false the seal swims over the plain keys: no water, seabed or bubbles
 // createSeal(rand)                a seal
 // stepSea(sea, seal, dt, rand)    moves bubbles, kelp and the seal on by dt ms
 // pressSea / noticeSea            a press on an empty key / something happening on another key
 // signature(sea, seal, context)   changes whenever what that key shows changes
-// renderSeaKey(sea, seal, context) the key's 144 x 144 RGBA pixels
+// renderSeaKey(sea, seal, context, bg) the key's 144 x 144 RGBA pixels (`bg`: a plain key's own [r, g, b])
 import { effect } from './pets.mjs';
 
 export const KEY = 144, GAP = 29, PITCH = KEY + GAP;
@@ -28,6 +29,7 @@ function seeded(text) { // a small repeatable random per key, so its rocks and k
 }
 
 // Colours
+const PLAIN = [14, 14, 17]; // an empty key without water
 export const CELL = 3, CELLS = KEY / CELL;
 const SURFACE = [178, 230, 252], DEEP = [38, 112, 184], WATER_STEPS = 9;
 const FOAM = [255, 255, 255], FOAM_SOFT = [222, 246, 255];
@@ -47,16 +49,16 @@ const cellOf = v => Math.floor(v / CELL);
 // ---------------------------------------------------------------------------------------------------
 // The water and seabed for a set of empty keys.
 
-export function layoutSea(keys) {
+export function layoutSea(keys, water = true) {
   if (!keys.length) return null;
   const top = Math.min(...keys.map(k => k.row)), bottom = Math.max(...keys.map(k => k.row));
   const sea = {
-    keys, top: top * PITCH, bottom: bottom * PITCH + KEY,
+    keys, water, top: top * PITCH, bottom: bottom * PITCH + KEY,
     depth: (bottom - top + 1) / 3, // three open rows reach the deepest blue
     floor: new Map(),              // context -> { rocks, kelp } for keys that are seabed
     bubbles: [], clock: 0, base: new Map(), id: keys.map(k => k.context).sort().join('|'),
   };
-  for (const k of keys) {
+  if (water) for (const k of keys) {
     if (keys.some(o => o.column === k.column && o.row === k.row + 1)) continue;
     const r = seeded(k.context);
     const rocks = Array.from({ length: Math.floor(r() * 2.6) }, () => ({ x: ox(k) + between(r, 18, KEY - 18), rx: between(r, 7, 14), ry: between(r, 5, 9) }));
@@ -135,7 +137,7 @@ function bounds(sea) {
 }
 
 function bubble(sea, X, Y, r, rand, rise = between(rand, 18, 30)) {
-  sea.bubbles.push({ x: X, y: Y, r, rise, wob: rand() * 6.28, age: 0 });
+  if (sea.water) sea.bubbles.push({ x: X, y: Y, r, rise, wob: rand() * 6.28, age: 0 });
 }
 function say(seal, name, life = 1500) { seal.fx.push({ name, age: 0, life }); }
 const nose = seal => ({ x: seal.x + Math.cos(seal.h) * 32, y: seal.y + Math.sin(seal.h) * 32 });
@@ -509,9 +511,9 @@ function drawEffects(px, k, seal) {
 }
 
 // The key's pixels: its still water and seabed, then kelp, bubbles and the seal, with rounded corners.
-export function renderSeaKey(sea, seal, context) {
+export function renderSeaKey(sea, seal, context, bg = PLAIN) {
   const k = keyOf(sea, context);
-  const px = base(sea, k).slice();
+  const px = sea.water ? base(sea, k).slice() : new Uint8Array(KEY * KEY * 4).map((_, i) => bg[i % 4] ?? 255);
   const f = sea.floor.get(context);
   if (f) for (const strand of f.kelp) drawKelp(px, k, strand, kelpTime(sea));
   for (const b of sea.bubbles) drawBubble(px, k, b);

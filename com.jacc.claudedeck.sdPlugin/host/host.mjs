@@ -113,7 +113,7 @@ export function startHost({ server, setupPort }) {
     const v = sessionKeys.view();
     const real = sessionKeys.list().length > 0;
     const news = real ? [...newKeys].map(([context, k]) => ({ context, ...k })) : standInNew();
-    return { pet: v.pet, live: real, columns: COLUMNS, rows: ROWS, keys: [...v.keys, ...news.map(k => ({ context: k.context, row: k.row, column: k.column,
+    return { pet: v.pet, aquarium: v.aquarium, live: real, columns: COLUMNS, rows: ROWS, keys: [...v.keys, ...news.map(k => ({ context: k.context, row: k.row, column: k.column,
       kind: 'new', title: lookOf(k.context).title, id: null, bg: null, image: lookOf(k.context).image, dim: null, launcher: kindOf(k.context) }))] };
   }
   function phonePress(context, id, hide) {

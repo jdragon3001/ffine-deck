@@ -10,6 +10,7 @@ import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
 import { layoutSea, createSeal, stepSea, pressSea, noticeSea, signature as seaSignature, renderSeaKey } from './sea.mjs';
 import { encodePng } from './png.mjs';
+import { hexRgb } from './key-pixels.mjs';
 import { createPet, step as petStep, press as petPress, notice as petNotice, overlay as petOverlay } from './pet-life.mjs';
 import { jumpTo, openFolder, openUrl } from './jump.mjs';
 import { newFace, startNew } from './launcher.mjs';
@@ -53,12 +54,14 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
   const petKind = () => config.pet ?? (process.env.DECK_TEST === '1' ? 'none' : 'cat');
   // Seal mode turns the empty keys into an aquarium (sea.mjs); the other pets live in pet-life.mjs.
   const seaMode = () => petKind() === 'seal';
+  // With the aquarium off the seal swims over the plain empty keys.
+  const water = () => config.aquarium !== false;
   let sea = null, seal = null, seaLast = '';
   const seaFaces = new Map(); // context -> { sig, image }
-  function seaFace(context) {
-    const sig = seaSignature(sea, seal, context), hit = seaFaces.get(context);
+  function seaFace(context, bg) {
+    const sig = seaSignature(sea, seal, context) + (sea.water ? '' : bg), hit = seaFaces.get(context);
     if (hit?.sig === sig) return hit.image;
-    const image = 'data:image/png;base64,' + encodePng(144, 144, renderSeaKey(sea, seal, context)).toString('base64');
+    const image = 'data:image/png;base64,' + encodePng(144, 144, renderSeaKey(sea, seal, context, bg ? hexRgb(bg) : undefined)).toString('base64');
     seaFaces.set(context, { sig, image });
     return image;
   }
@@ -100,7 +103,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
         faces.set(key.context, key.folder
           ? { image: face({ state: 'idle', logo: [null, projectName(key.folder)], bg: colorOf(projectName(key.folder)), title: label(key.folder, config.nicknames) }), title: label(key.folder, config.nicknames) }
           : still ? { image: face({ state: 'empty', bg }), title: '', empty: true, bg }
-          : { image: sea && seaMode() && sea.keys.some(k => k.context === key.context) ? seaFace(key.context)
+          : { image: sea && seaMode() && sea.keys.some(k => k.context === key.context) ? seaFace(key.context, bg)
               : face({ state: 'empty', bg, pet: petOverlay(pet, petWorld, key.context) }), title: '', empty: true });
       }
     }
@@ -162,7 +165,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
     // The aquarium follows the empty keys: laid out again whenever they change (the seal swims on).
     if (seaMode()) {
       const id = petWorld.keys.map(k => k.context).sort().join('|');
-      if (!sea || sea.id !== id) { sea = layoutSea(petWorld.keys); seaFaces.clear(); seaLast = ''; } // the ticker repaints with it
+      if (!sea || sea.id !== id || sea.water !== water()) { sea = layoutSea(petWorld.keys, water()); seaFaces.clear(); seaLast = ''; } // the ticker repaints with it
       seal ??= createSeal();
     } else if (sea) { sea = null; seal = null; seaFaces.clear(); }
     if (keys.size && JSON.stringify(next) !== JSON.stringify(slots)) { slots = next; try { writeSlots(slots); } catch {} }
@@ -191,7 +194,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
   function view() {
     const placed = shownKeys();
     const { faces, more: m } = facesFor(placed, true);
-    return { pet: petKind(), keys: placed.map(k => {
+    return { pet: petKind(), aquarium: water(), keys: placed.map(k => {
       const f = faces.get(k.context);
       const kind = launcherOf(k.context) ? 'new' : m?.context === k.context ? 'more' : f.id ? 'session' : f.empty ? 'empty' : 'folder';
       return { context: k.context, row: k.row, column: k.column, kind, title: f.title, id: f.id ?? null, state: f.look?.state ?? null, chat: f.chat ?? false, bg: f.bg ?? null,

@@ -201,7 +201,7 @@ function Deck({ pairing, onForget, onDenied }) {
 
   const portrait = size.height > size.width;
   const grid = useMemo(() => deck && arrange(deck.keys, { ...deck, portrait }), [deck, portrait]);
-  useEffect(() => { if (grid) water.set(deck.pet, grid.keys); }, [grid]);
+  useEffect(() => { if (grid) water.set(deck.pet, grid.keys, deck.aquarium !== false); }, [grid]);
   useEffect(() => {
     if (!deck) return;
     const names = deck.keys.filter(k => k.kind === 'session' && !k.chat && k.state !== 'idle').map(k => ({ name: k.title, state: k.state }));

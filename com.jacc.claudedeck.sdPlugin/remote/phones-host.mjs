@@ -48,7 +48,7 @@ export function startPhones({ view, press, list, pressSession, launch }) {
   function show(c, v) {
     const n = JSON.stringify(counts());
     if (n !== c.counts) { c.counts = n; say(c, { t: 'counts', ...JSON.parse(n) }); }
-    const frame = JSON.stringify([v.pet, v.live, v.keys.map(k => [k.context, k.row, k.column])]);
+    const frame = JSON.stringify([v.pet, v.aquarium, v.live, v.keys.map(k => [k.context, k.row, k.column])]);
     if (frame !== c.frame) {
       c.frame = frame;
       c.sent = new Map(v.keys.map(k => [k.context, JSON.stringify(k)]));
