@@ -162,6 +162,32 @@ function logoFinder(logos, sessions) {
   };
 }
 
+// The light under the deck. A slider saves a moment after it stops.
+function LightRows({ light, save }) {
+  const [level, setLevel] = useState(light?.brightness ?? 100);
+  const timer = useRef();
+  useEffect(() => { setLevel(light?.brightness ?? 100); }, [light?.brightness]);
+  const set = patch => save({ light: { mode: 'color', ...light, ...patch } });
+  const mode = light?.mode ?? 'alone';
+  return <>
+    <div className="row" id="light"><span className="grow"><span className="name">Deck light</span>
+      <small>{light ? 'No change on the deck? Press its light button twice quickly, or step through its modes until this shows.'
+        : 'The light under the deck. Left alone, its own button controls it.'}</small></span>
+      {mode === 'color' && <span className="inline">
+        <Swatch value={light.color} fallback="#ffffff" label="Light colour" onSave={v => set({ color: v ?? '#ffffff' })} />
+        <input type="range" min="10" max="100" step="5" value={level} aria-label="Light brightness" title={`Brightness ${level}%`}
+          onChange={e => { const v = Number(e.target.value); setLevel(v); clearTimeout(timer.current); timer.current = setTimeout(() => set({ brightness: v }), 250); }} />
+      </span>}
+      <div className="segmented" role="radiogroup" aria-label="Deck light">
+        {[['alone', 'Leave alone'], ['color', 'My colour'], ['off', 'Off']].map(([v, label]) =>
+          <button key={v} role="radio" aria-checked={mode === v} className={mode === v ? 'on' : ''}
+            onClick={() => (v === 'alone' ? save({ light: null }) : set({ mode: v }))}>{label}</button>)}
+      </div></div>
+    {light && <Toggle title="Show session status on the light" note="Red while a session needs you, green while one is done and you haven't opened it"
+      checked={Boolean(light.status)} onChange={on => set({ status: on })} />}
+  </>;
+}
+
 function RepoRow({ repo, config, save, logoSrc, refresh }) {
   const color = config.colors?.[repo];
   return <div className="row repo" onDragOver={e => e.preventDefault()}>
@@ -424,6 +450,7 @@ function App() {
             <span className="inline" id="key-color">
               <Swatch value={config.keyColor} label="Key colour for every key" onSave={v => save({ keyColor: v })} />
             </span></div>
+          <LightRows light={config.light} save={save} />
         </div>
       </section>
 

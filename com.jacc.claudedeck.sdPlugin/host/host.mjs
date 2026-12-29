@@ -4,6 +4,7 @@ import { claudeKeys, ROWS } from '../sessions/keys.mjs';
 import { openUrl } from '../sessions/jump.mjs';
 import { newFace, startNew, asksFirst } from '../sessions/launcher.mjs';
 import { readConfig, readLayout, writeLayout } from '../sessions/store.mjs';
+import { lightColor, startLight } from '../sessions/light.mjs';
 import { startSources } from '../sessions/cloud/sources.mjs';
 import { serveSetup } from '../setup/server.mjs';
 import { startPhones } from '../remote/phones-host.mjs';
@@ -132,6 +133,7 @@ export function startHost({ server, setupPort }) {
   phones = startPhones({ view: phoneView, press: phonePress, list: sessionKeys.remoteList, pressSession: sessionKeys.remoteSession, launch });
   if (server) serveSetup({ server, preview, launch, phone: phones.setup,
     keys: () => [...sessionKeys.list(), ...[...newKeys].map(([context, k]) => ({ context, ...k, folder: '', action: 'new' }))] });
+  startLight(() => { const { light } = readConfig(); return lightColor(light, light?.status ? sessionKeys.remoteList().map(s => s.state) : []); });
   // DECK_SOURCES (JSON) overrides the source options in tests: { claudeBase, token, codexBin }.
   startSources(JSON.parse(process.env.DECK_SOURCES ?? '{}')); // cloud Claude and Codex sessions, polled into the same session store
   return { attach };

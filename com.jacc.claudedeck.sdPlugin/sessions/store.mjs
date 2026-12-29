@@ -49,12 +49,16 @@ export function removeSession(id, dir = SESSIONS_DIR) {
 //   emptyColors: { key context: "#rrggbb" } one empty key's own colour
 //   headless: true also shows sessions started with `claude -p` or the Agent SDK (hidden by default)
 //   keyColor: "#rrggbb" every key's background   colors: { repoName: "#rrggbb" } a repo's own, beating keyColor
+//   light: { mode: "color" | "off", color: "#rrggbb", brightness: 10-100, status: true } the light under the deck; null leaves it
+//     alone. status: red while a session needs the person, green while one is done, over either mode
 const isList = v => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isMap = (v, any = false) => v !== null && typeof v === 'object' && !Array.isArray(v) && (any || Object.values(v).every(x => typeof x === 'string'));
 const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const LEAVE_RULES = ['press', 'press-15', 'press-1h', 'clear'];
 export const NEW_KINDS = ['ask', 'claude-code', 'codex', 'claude-chat', 'chatgpt-chat'];
-const CONFIG_FIELDS = { pet: v => ['cat', 'dog', 'gecko', 'robot', 'seal', 'none'].includes(v), launchPick: v => isMap(v, true) && Object.values(v).every(x => x === true),
+const LIGHT_FIELDS = { mode: v => ['color', 'off'].includes(v), color: isColor, brightness: v => Number.isInteger(v) && v >= 10 && v <= 100, status: v => typeof v === 'boolean' };
+const isLight = v => isMap(v, true) && LIGHT_FIELDS.mode(v.mode) && Object.entries(v).every(([k, x]) => LIGHT_FIELDS[k]?.(x));
+const CONFIG_FIELDS = { light: v => v === null || isLight(v), pet: v => ['cat', 'dog', 'gecko', 'robot', 'seal', 'none'].includes(v), launchPick: v => isMap(v, true) && Object.values(v).every(x => x === true),
   launchOpen: v => isMap(v) && Object.values(v).every(x => ['terminal', 'tab', 'app'].includes(x)), launchers: v => isMap(v) && Object.values(v).every(k => NEW_KINDS.includes(k)),
   claudeOpen: v => ['terminal', 'tab', 'app'].includes(v), codexOpen: v => ['app', 'terminal'].includes(v), on: isList, onAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), leave: v => isMap(v) && Object.values(v).every(r => LEAVE_RULES.includes(r)), names: isMap, emptyColor: v => v === null || isColor(v), emptyColors: v => isMap(v) && Object.values(v).every(isColor), headless: v => typeof v === 'boolean', keyColor: v => v === null || isColor(v), colors: v => isMap(v) && Object.values(v).every(isColor), hidden: isList, hiddenAt: v => isMap(v, true) && Object.values(v).every(Number.isFinite), hiddenDevices: isList, off: isList, nicknames: isMap, pins: isMap, logos: isMap, newMode: v => ['app', 'terminal', 'tab'].includes(v), order: v => ['fixed', 'grouped'].includes(v) };
 

@@ -187,3 +187,19 @@ test('a key shows the project\'s own logo file, and of a Terminal Coder upload a
     await within10s(deck, 0, 'a newer setup page upload over Terminal Coder\'s');
   });
 });
+
+test('the deck light shows the chosen colour, red while a session needs you, and is left alone until set', () =>
+  withDeck({ autoKeys: 1, sessions: [record('a')] }, async deck => {
+    const last = () => deck.opened().at(-1)?.split(' ').at(-1);
+    await new Promise(r => setTimeout(r, 1200));
+    assert.deepEqual(deck.opened(), [], 'nothing sent before it is set');
+    assert.equal((await set(deck, { light: { mode: 'color', color: '#ff8000', brightness: 50, status: true } })).status, 200);
+    await deck.until(() => last() === '#804000', 'the colour at half brightness');
+    deck.put(record('a', { state: 'blocked' }));
+    await deck.until(() => last() === '#800000', 'red');
+    deck.put(record('a', { state: 'working' }));
+    await deck.until(() => last() === '#804000', 'the colour again');
+    await set(deck, { light: { mode: 'off' } });
+    await deck.until(() => last() === '#000000', 'off');
+    assert.equal((await set(deck, { light: { mode: 'color', color: 'red' } })).status, 400);
+  }));
