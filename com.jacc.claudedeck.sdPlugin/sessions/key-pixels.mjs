@@ -84,8 +84,12 @@ export function keyPixels({ state = 'empty', logo = null, badge = null, blink = 
         const lx = x - LOGO.x, ly = y - LOGO.y;
         const shape = inRoundRect(x, y, LOGO.x, LOGO.y, LOGO.x + LOGO.size, LOGO.y + LOGO.size, 15);
         if (shape > 0 && lx >= 0 && ly >= 0 && lx < LOGO.size && ly < LOGO.size) {
-          const p = logo.at(Math.floor(lx * logo.width / LOGO.size), Math.floor(ly * logo.height / LOGO.size));
-          blend(i, p, (p[3] / 255) * shape * look.logo);
+          const side = Math.max(logo.width, logo.height); // a wide or tall logo is centred, not stretched
+          const sx = Math.floor(lx * side / LOGO.size - (side - logo.width) / 2), sy = Math.floor(ly * side / LOGO.size - (side - logo.height) / 2);
+          if (sx >= 0 && sy >= 0 && sx < logo.width && sy < logo.height) {
+            const p = logo.at(sx, sy);
+            blend(i, p, (p[3] / 255) * shape * look.logo);
+          }
         }
       }
       if (plus) {

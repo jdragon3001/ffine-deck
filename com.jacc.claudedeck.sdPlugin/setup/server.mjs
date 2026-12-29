@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { readConfig, setConfig, readSessions, removeSession, readSourceStatus } from '../sessions/store.mjs';
-import { LOGO_DIR, toPng, logoFor } from '../sessions/logos.mjs';
+import { LOGO_DIR, toPng, logoFor, ownLogo, projectLogos } from '../sessions/logos.mjs';
 import { repoRoot } from '../sessions/board.mjs';
 import { LAUNCH_KINDS } from '../sessions/jump.mjs';
 
@@ -112,7 +112,9 @@ export function serveSetup({ port = DEFAULT_PORT, server: own = null, keys, prev
       return res.end(fs.readFileSync(LOGO));
     }
     if (method === 'GET' && url === '/api/state') {
-      return json(res, 200, { config: readConfig(), sessions: readSessions(), keys: keys(), sources: readSourceStatus() });
+      const config = readConfig();
+      const logos = Object.fromEntries(Object.keys({ ...projectLogos(), ...config.logos }).map(repo => [repo, ownLogo(repo, config.logos)]));
+      return json(res, 200, { config, logos, sessions: readSessions(), keys: keys(), sources: readSourceStatus() });
     }
     if (method === 'GET' && url === '/api/preview') return json(res, 200, preview());
     if (method === 'GET' && url === '/api/repos') return json(res, 200, { repos: knownRepos() });

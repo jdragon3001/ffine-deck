@@ -1,5 +1,6 @@
 // Key logos as decoded images: each tool's default (taken from the app installed on this Mac), or a
-// repo's own logo uploaded on the setup page. All live in ~/.claude/deck/logos/ as 128px PNGs.
+// repo's own logo: uploaded on the setup page, or the one Terminal Coder shows for the project (see
+// project-logos.mjs). All live in ~/.claude/deck/logos/ as 128px PNGs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -44,9 +45,29 @@ function defaultLogo(tool) {
   return load(file);
 }
 
-// The repo's own logo when one was uploaded, else the tool's.
+// projects.json: { "<repo>": { source, mtime, uploaded, file } }, written by project-logos.mjs.
+export const PROJECTS_FILE = path.join(LOGO_DIR, 'projects.json');
+let projects = { mtime: 0, map: {} };
+export function projectLogos() {
+  try {
+    const { mtimeMs } = fs.statSync(PROJECTS_FILE);
+    if (mtimeMs !== projects.mtime) projects = { mtime: mtimeMs, map: JSON.parse(fs.readFileSync(PROJECTS_FILE, 'utf8')) };
+  } catch {}
+  return projects.map;
+}
+
+// The file of the repo's own logo, or undefined. Of a logo set in Terminal Coder and one uploaded on the
+// setup page the newer wins (an upload's name ends in its time); a logo the project merely ships comes last.
+export function ownLogo(repo, logos = {}) {
+  const uploaded = logos[repo], project = projectLogos()[repo];
+  if (!project?.file) return uploaded;
+  const at = Number(/-(\d+)\.png$/.exec(uploaded ?? '')?.[1] ?? 0);
+  return !uploaded || (project.uploaded && project.mtime > at) ? project.file : uploaded;
+}
+
+// The repo's own logo when it has one, else the tool's.
 export function logoFor(tool, repo, logos = {}) {
-  const own = logos[repo];
+  const own = ownLogo(repo, logos);
   if (own && /^[\w.-]+\.png$/.test(own)) {
     const image = load(path.join(LOGO_DIR, own));
     if (image) return image;

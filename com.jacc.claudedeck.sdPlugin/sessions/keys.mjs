@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DECK_DIR, SESSIONS_DIR, readSessions, removeSession, readConfig, hideSession, readSlots, writeSlots, readSeen, writeSeen } from './store.mjs';
 import { URGENCY, visible, layout, mostUrgent, shownState, label, projectName, withBackground } from './board.mjs';
-import { logoFor } from './logos.mjs';
+import { logoFor, ownLogo } from './logos.mjs';
 import { keyImage, labelColor } from './key-image.mjs';
 import { textImage } from './text.mjs';
 import { layoutSea, createSeal, stepSea, pressSea, noticeSea, signature as seaSignature, renderSeaKey } from './sea.mjs';
@@ -141,7 +141,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
     if (look.pet) return keyImage(look); // a pet frame: drawn fresh, never cached
     delete look.pet;
     const image = logo ? logoFor(logo[0], logo[1], config.logos) : null;
-    const key = JSON.stringify([look, logo, image ? config.logos?.[logo[1]] ?? logo[0] : null]);
+    const key = JSON.stringify([look, logo, image ? ownLogo(logo[1], config.logos) ?? logo[0] : null]);
     if (!drawn.has(key)) {
       if (drawn.size > 500) drawn.clear();
       drawn.set(key, keyImage({ ...look, logo: image, label: textImage(look.title, labelColor(look)) }));

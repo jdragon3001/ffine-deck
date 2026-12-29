@@ -151,10 +151,11 @@ function LogoTile({ repo, src, color, custom, refresh, big }) {
   </>;
 }
 
-// Where a repo's logo thumbnail comes from: its own upload, else its tool's default.
-function logoFinder(config, sessions) {
+// Where a repo's logo thumbnail comes from: its own logo (uploaded here or set in
+// Terminal Coder; the server picks), else its tool's default.
+function logoFinder(logos, sessions) {
   return (repo, stamp) => {
-    const own = config.logos?.[repo];
+    const own = logos?.[repo];
     if (own) return `/logos/${own}?v=${stamp}`;
     const tools = sessions.filter(s => repoName(s.project) === repo).map(s => s.tool);
     return `/logos/default-${tools.includes('claude') || !tools.length ? 'claude' : 'codex'}.png`;
@@ -347,7 +348,7 @@ function App() {
 
   if (!state) return <div className="loading">Loading…</div>;
   const { config, sessions } = state;
-  const logoSrc = logoFinder(config, sessions);
+  const logoSrc = logoFinder(state.logos, sessions);
   const lastActive = {};
   for (const s of sessions) lastActive[repoName(s.project)] = Math.max(lastActive[repoName(s.project)] ?? 0, s.updatedAt ?? 0);
   const repos = [...new Set([...sessions.map(s => repoName(s.project)), ...Object.keys(config.nicknames)])]
