@@ -2,11 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startDeck, record } from '../deck/fake-deck.mjs';
+import { decodePng } from '../sessions/png.mjs';
+import { toPng } from '../sessions/logos.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shows = (deck, text) => [...deck.images.keys()].some(c => deck.texts(c).some(t => t.includes(text)));
@@ -159,3 +162,28 @@ test('every config field refuses a wrong shape and an unknown field, and writes 
     assert.equal((await deck.api('/api/remove', { body: { id: 5 } })).status, 400);
     assert.ok(!fs.existsSync(path.join(deck.deckDir, 'config.json')));
   }));
+
+test('a key shows the project\'s own logo file, and of a Terminal Coder upload and a setup page upload the newer', async () => {
+  const project = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'logos-')), 'payments');
+  for (const dir of ['.git', '.vscode', 'public']) fs.mkdirSync(path.join(project, dir), { recursive: true });
+  const svg = (file, colour) => fs.writeFileSync(path.join(project, file), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${colour}"/></svg>`);
+  const upload = (deck, colour) => {
+    svg('page.svg', colour);
+    toPng(path.join(project, 'page.svg'), path.join(project, 'page.png'));
+    return deck.api('/api/logo', { body: { repo: 'payments', data: `data:image/png;base64,${fs.readFileSync(path.join(project, 'page.png'), 'base64')}` } });
+  };
+  const within10s = async (deck, main, what) => { // main: the only strong one of red, green and blue
+    const shown = () => deck.images.has('k0') && decodePng(deck.png('k0')).at(72, 50).slice(0, 3).every((v, i) => (i === main ? v > 200 : v < 60));
+    for (const end = Date.now() + 10e3; !shown(); await new Promise(r => setTimeout(r, 50))) assert.ok(Date.now() < end, what);
+  };
+  svg('public/logo.svg', '#ff0000');
+  await withDeck({ autoKeys: 1, sessions: [record('a', { project, state: 'working' })] }, async deck => {
+    await within10s(deck, 0, 'the file the project ships');
+    assert.equal((await upload(deck, '#00ff00')).status, 200);
+    await within10s(deck, 1, 'a setup page upload over the shipped file');
+    svg('.vscode/logo.svg', '#0000ff');
+    await within10s(deck, 2, 'a newer Terminal Coder upload over the setup page\'s');
+    assert.equal((await upload(deck, '#ff0000')).status, 200);
+    await within10s(deck, 0, 'a newer setup page upload over Terminal Coder\'s');
+  });
+});
