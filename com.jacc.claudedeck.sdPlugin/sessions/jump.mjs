@@ -47,32 +47,13 @@ export function claudeAppSession(cliId, folder, dir = APP_SESSIONS) {
   return here.sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0]?.sessionId ?? null;
 }
 
-// The ChatGPT app has no link to one chat (outside links cannot reach its /c/<id> page), so a chat is
-// opened the way a person would: the app's chat search (Cmd+K), its title, Return. Needs macOS
-// Accessibility permission for the deck once; with two chats of the same title, the top match opens.
-const OSASCRIPT = process.env.DECK_OSASCRIPT ?? '/usr/bin/osascript'; // tests swap in a stub
-const SEARCH_CHAT = `on run argv
-  tell application id "com.openai.codex" to activate
-  delay 0.6
-  tell application "System Events" to tell process "ChatGPT"
-    keystroke "k" using command down
-    delay 0.5
-    keystroke (item 1 of argv)
-    delay 0.9
-    key code 36
-  end tell
-end run`;
-function openChatgptChat(title) {
-  open('-b', CODEX_APP);
-  if (title) execFile(OSASCRIPT, ['-e', SEARCH_CHAT, title.slice(0, 80)], () => {}); // the title is an argument, never script text
-}
-
 const inVSCodeFamily = host => host.entrypoint === 'claude-vscode' || host.term === 'vscode';
 
 export function jumpTo(session) {
   const host = session.jump;
   if (session.tool === 'chatgpt') {
-    if (fs.existsSync(CHATGPT_APP)) openChatgptChat(session.title); else open(host.url);
+    // Handed its own https://chatgpt.com/c/<id> link, the app opens that chat; without the app, the browser does.
+    open(...(fs.existsSync(CHATGPT_APP) ? ['-b', CODEX_APP] : []), host.url);
   } else if (session.where !== 'local') {
     open(cloudLink(host.url));
   } else if (inVSCodeFamily(host)) {

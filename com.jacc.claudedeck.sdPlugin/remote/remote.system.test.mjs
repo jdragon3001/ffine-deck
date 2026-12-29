@@ -194,7 +194,7 @@ async function startService(home) {
   fs.writeFileSync(path.join(deckDir, 'phones.json'), JSON.stringify([paired]));
   const ports = { DECK_SETUP_PORT: String(setupPort), DECK_PHONE_PORT: String(phonePort) };
   const child = spawn(process.execPath, [path.join(ROOT, 'service.mjs')], { env: { ...process.env, HOME: home, DECK_TEST: '1', DECK_OPENER: '/usr/bin/true',
-    DECK_CODE: '/usr/bin/true', DECK_OSASCRIPT: '/usr/bin/true', DECK_TAILSCALE: '/nonexistent', ...ports }, stdio: 'inherit' });
+    DECK_CODE: '/usr/bin/true', DECK_TAILSCALE: '/nonexistent', ...ports }, stdio: 'inherit' });
   for (let i = 0; i < 100 && !fs.existsSync(path.join(deckDir, 'host.sock')); i++) await sleep(30);
   return { child, phonePort, setupPort, ports, deckDir };
 }
