@@ -1,10 +1,48 @@
 # Agent Deck
 
-Every Claude Code, Codex and chat session on its own key of a fifine Control Deck. Each key shows what its session is doing (working, waiting for you, done), and pressing it jumps to that session's terminal, editor window or Claude tab. Keys with nothing to show become a small "seal aquarium".
+Every Claude Code, Codex and chat session on its own key of a fifine Control Deck. Each key shows what its session is doing (working, waiting for you, done), and pressing it jumps to that session's terminal, editor window or Claude tab. A little pet lives on the keys with nothing to show.
+
+## Set it up
+
+You need a Mac, a fifine Control Deck (AmpliGame D6), and Claude Code or Codex.
+
+1. **Plug the deck into your Mac.**
+2. **Install fifine's app.** On [fifine's download page](https://fifinemicrophone.com/pages/download-fifine-d6-software), choose the Mac download and open the file it gives you.
+3. **Paste this line into Terminal** (press Cmd+Space, type "Terminal", press Return) and press Return:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/jdragon3001/ffine-deck/claude-status/get.sh | bash
+   ```
+
+   It takes about a minute and says what it is doing. The fifine app closes and opens again; if macOS asks whether Terminal may control it, click Allow. When it is done, the deck's setup page opens in your browser.
+4. **Start a new Claude Code or Codex session.** It shows up on a key. Press the key to jump to it.
+
+Keep the fifine app open, because it runs the keys. To open it whenever your Mac starts, turn on Settings > General > Power On in the fifine app.
+
+If you use VS Code, reload its open windows once (Cmd+Shift+P, "Reload Window"), so a key can jump to the exact terminal.
+
+**To update,** paste the same line again. Your settings stay.
+
+### If something is off
+
+| What you see | What to do |
+|---|---|
+| "Not finished: ..." | It says what is missing. Fix that and paste the line again; that is always safe. |
+| The keys stay blank | Check that the fifine app is open. Unplug the deck, plug it back in and wait 10 seconds. Still blank: paste the line again. |
+| A session has no key | Start a new session. Sessions that were already open before the setup may not show. In Codex, also open `/hooks` and check that the Claude Deck hook is trusted. |
+| The light ignores its colour | Press the light button on the deck twice quickly, or step through its modes until your colour shows. |
+
+Pets, colours, the light and more are on the setup page: <http://127.0.0.1:47821> (only your own Mac can open it).
+
+### What it puts on your Mac
+
+It never asks for your password. It downloads this project to `~/.agent-deck`, links it into the fifine app, and fills the deck's empty keys. It adds status hooks to `~/.claude/settings.json` and `~/.codex/hooks.json` (your old files are kept beside them, ending in `.before-claude-deck`). It adds a small VS Code extension if you have VS Code, and a background service (`com.jacc.agentdeck`).
+
+## The phone app, and where this stands
 
 An optional phone app (iOS and Android, built with Capacitor) turns a phone into the same deck, paired over Tailscale, with push notifications and home-screen widgets.
 
-> Status: a personal project that works on the author's Mac. It is hardware-specific (macOS plus a fifine Control Deck, which uses the Stream Dock plugin format) and has no packaged release. Expect rough edges. Not affiliated with or endorsed by Anthropic, OpenAI, fifine or Tailscale; "Claude", "Codex" and "fifine" are used only to say what the project works with.
+> Status: a personal project that works on the author's Mac. It is hardware-specific (macOS plus a fifine Control Deck, which uses the Stream Dock plugin format) and is set up by a script, not a packaged app. Expect rough edges. Not affiliated with or endorsed by Anthropic, OpenAI, fifine or Tailscale; "Claude", "Codex" and "fifine" are used only to say what the project works with.
 
 ## What is in the repo
 
@@ -15,23 +53,11 @@ An optional phone app (iOS and Android, built with Capacitor) turns a phone into
 | `com.jacc.claudedeck.sdPlugin/sessions/cloud/` | Cloud session sources (Claude and Codex cloud tasks) mapped onto keys; tests use fake fixtures |
 | `vscode-companion/` | A VS Code extension that lets the deck jump to a window, terminal or Claude tab, and start new sessions in a folder |
 | `phone/` | The Capacitor phone app (web UI plus iOS and Android shells) |
-| `install.sh` | One-step installer for a Mac |
+| `get.sh`, `install.sh` | The line you paste downloads the project (`get.sh`) and sets it up (`install.sh`) |
 
-## Requirements
+## Working on it
 
-- macOS 10.15 or newer
-- A fifine Control Deck (or another deck that loads Stream Dock plugins) with its app installed and opened once
-- Node.js 20 or newer
-- Claude Code and/or Codex installed, to have sessions to show
-- Optional: VS Code (companion extension), Tailscale (phone pairing), an Apple developer account (to build the iOS app yourself)
-
-## Install
-
-```bash
-./install.sh
-```
-
-It installs the plugin's one runtime dependency, links the plugin into the fifine app, adds the status hooks to Claude Code and Codex, lays out the deck's keys, installs the VS Code companion if VS Code is found, and starts a background service (a launchd agent) that phones connect to. It is safe to run again. Run it again after updating the code.
+Clone the repo and run `./install.sh` in it. The deck then runs from that folder, so keep the folder where it is and run it again after changing the code. Running the tests and building the phone app needs Node.js 20 or newer; the deck itself uses the Node.js inside the fifine app. Another deck that loads Stream Dock plugins may work too, but you place its keys by hand in the app.
 
 To look at the setup page without a deck:
 

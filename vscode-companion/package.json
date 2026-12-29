@@ -11,6 +11,6 @@
   "activationEvents": ["onStartupFinished"],
   "extensionKind": ["ui"],
   "scripts": {
-    "package": "npx --yes @vscode/vsce package --allow-missing-repository --skip-license -o claude-deck-companion.vsix"
+    "package": "bash package.sh node"
   }
 }

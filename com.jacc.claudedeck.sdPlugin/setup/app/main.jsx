@@ -405,7 +405,7 @@ function App() {
           <div className="deck-wrap">
             <Deck preview={preview} state={state} selected={current} onSelect={setSelected} />
             <p id="deck-note">{preview?.real ? 'Click a key to pin it or edit what it shows.'
-              : 'The deck has no Agent session keys yet. Run ./install.sh to lay it out; this is what it would show.'}</p>
+              : 'The deck has no Agent session keys yet. Run the installer again to lay it out; this is what it would show.'}</p>
           </div>
           <Inspector selected={current} state={state} save={save} logoSrc={r => logoSrc(r, stamp)} refresh={refresh} />
         </div>

@@ -12,7 +12,7 @@ const CONFIG = path.join(os.homedir(), '.codex', 'config.toml');
 const MARKER = 'codex-status/hook.mjs';
 const fallback = why => { console.log(`    Not trusted (${why}). In Codex open /hooks (app: Settings > Hooks) and trust the Claude Deck hook.`); process.exit(0); };
 
-if (!fs.existsSync(CODEX)) fallback('Codex not found');
+if (!fs.existsSync(CODEX)) { console.log('    Codex app not found. If you use Codex, open /hooks in it and trust the Claude Deck hook.'); process.exit(0); }
 const server = spawn(CODEX, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
 server.on('error', () => fallback('Codex would not start'));
 const pending = new Map();
@@ -35,7 +35,7 @@ try {
   server.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
   const todo = (await deckHooks()).filter(h => h.trustStatus !== 'trusted');
   if (todo.length) {
-    if (fs.existsSync(CONFIG)) fs.copyFileSync(CONFIG, `${CONFIG}.before-claude-deck`);
+    if (fs.existsSync(CONFIG) && !fs.existsSync(`${CONFIG}.before-claude-deck`)) fs.copyFileSync(CONFIG, `${CONFIG}.before-claude-deck`);
     await call('config/batchWrite', {
       edits: [{ keyPath: 'hooks.state', mergeStrategy: 'upsert',
         value: Object.fromEntries(todo.map(h => [h.key, { trusted_hash: h.currentHash }])) }],

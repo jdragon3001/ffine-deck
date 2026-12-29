@@ -1,5 +1,6 @@
 // Adds the Claude Deck hooks to ~/.claude/settings.json (Claude Code) and ~/.codex/hooks.json (Codex).
-// Keeps a backup of each file it changes, leaves every other setting and hook alone, never adds one twice,
+// Keeps the first backup of each file it changes, leaves every other setting and hook alone, never adds one twice
+// (one already there is pointed at this copy of the project and this Node.js, the one running now),
 // and never touches ~/.codex/config.toml (so its notify setting stays exactly as it is).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,9 +15,10 @@ const TARGETS = [
 
 // Read and check every file first, so a bad one stops the install before anything is written.
 const plans = TARGETS.map(({ file: rel, hook, marker, events }) => {
-  const file = path.join(os.homedir(), rel);
+  let file = path.join(os.homedir(), rel);
   let config = {};
   if (fs.existsSync(file)) {
+    file = fs.realpathSync(file); // a link into someone's dotfiles stays a link
     try {
       config = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new Error('not a JSON object');
@@ -26,22 +28,25 @@ const plans = TARGETS.map(({ file: rel, hook, marker, events }) => {
     }
   }
   config.hooks ??= {};
-  let added = 0;
+  const command = `"${process.execPath}" "${path.resolve(hook)}"`;
+  let added = 0, moved = 0;
   for (const event of events) {
     const groups = (config.hooks[event] ??= []);
-    if (groups.some(g => g.hooks?.some(h => h.command?.includes(marker)))) continue;
-    groups.push({ hooks: [{ type: 'command', command: `node "${path.resolve(hook)}"`, timeout: 5 }] });
+    const ours = groups.flatMap(g => g.hooks ?? []).filter(h => h.command?.includes(marker));
+    for (const h of ours) if (h.command !== command) { h.command = command; moved++; }
+    if (ours.length) continue;
+    groups.push({ hooks: [{ type: 'command', command, timeout: 5 }] });
     added++;
   }
-  return { rel, file, config, added };
+  return { rel, file, config, added, moved };
 });
 
-for (const { rel, file, config, added } of plans) {
-  if (added) {
-    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.before-claude-deck`);
+for (const { rel, file, config, added, moved } of plans) {
+  if (added || moved) {
+    if (fs.existsSync(file) && !fs.existsSync(`${file}.before-claude-deck`)) fs.copyFileSync(file, `${file}.before-claude-deck`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(config, null, 2) + '\n');
     fs.renameSync(`${file}.tmp`, file); // atomic, so a crash never leaves half a file
   }
-  process.stdout.write(`    ~/${rel}: ${added ? `added to ${added} events` : 'already in place'}\n`);
+  process.stdout.write(`    ~/${rel}: ${added ? `added to ${added} events` : moved ? 'updated' : 'already in place'}\n`);
 }

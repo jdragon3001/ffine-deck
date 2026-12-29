@@ -1,7 +1,7 @@
 // Lays out every D6 profile the fifine Control Deck app has: a New session key in the bottom-right
 // corner and Agent session keys on every other key that is empty or already ours. Keys holding
 // anything else are left alone. Run with the app quit (install.sh does that); each changed file is
-// backed up first. The app names keys "column,row" and counts rows from the bottom.
+// backed up first (only the first time, so the backup stays the person's own layout). The app names keys "column,row" and counts rows from the bottom.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,12 +22,18 @@ const action = (uuid, name, image) => ({
   ActionID: actionId(), Controller: '', Name: name, Settings: {}, State: 0, States: [{ Image: image, ...TITLE }], UUID: uuid,
 });
 
-let changed = 0;
-for (const dir of fs.existsSync(PROFILES) ? fs.readdirSync(PROFILES) : []) {
+const profiles = (fs.existsSync(PROFILES) ? fs.readdirSync(PROFILES) : []).flatMap(dir => {
   const file = path.join(PROFILES, dir, 'manifest.json');
-  let m;
-  try { m = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { continue; }
-  if (!String(m.DeviceUUID ?? '').startsWith('D6')) continue;
+  try { return [{ dir, file, m: JSON.parse(fs.readFileSync(file, 'utf8')) }]; } catch { return []; }
+});
+// The app makes a placeholder layout with no serial number before it ever meets a deck; the deck's own layout,
+// the one its keys show, has the deck's serial number. `--ready` exits 0 once there is one.
+const met = profiles.filter(({ m }) => m.DeviceSerialNumber);
+if (process.argv.includes('--ready')) process.exit(met.length ? 0 : 1);
+
+const isD6 = ({ m }) => String(m.DeviceUUID ?? '').startsWith('D6');
+let changed = 0;
+for (const { dir, file, m } of profiles.filter(isD6)) {
   const actions = m.Actions ?? {};
   let added = 0;
   for (let row = 0; row < ROWS; row++) {
@@ -49,9 +55,10 @@ for (const dir of fs.existsSync(PROFILES) ? fs.readdirSync(PROFILES) : []) {
     }
   }
   if (!added) continue;
-  fs.copyFileSync(file, `${file}.before-agent-deck`);
+  if (!fs.existsSync(`${file}.before-agent-deck`)) fs.copyFileSync(file, `${file}.before-agent-deck`);
   fs.writeFileSync(file, JSON.stringify({ ...m, Actions: actions }, null, 4) + '\n');
   changed++;
   process.stdout.write(`    ${m.Name ?? dir}: laid out ${added} keys\n`);
 }
-if (!changed) process.stdout.write('    The deck is already laid out.\n');
+if (met.length && !met.some(isD6)) process.stdout.write('    This deck is not a fifine D6, so its keys are not filled in for you: in the fifine app, drag "Session key" and "New key" (under Agent Deck) onto them.\n');
+else if (!changed) process.stdout.write('    The deck is already laid out.\n');
