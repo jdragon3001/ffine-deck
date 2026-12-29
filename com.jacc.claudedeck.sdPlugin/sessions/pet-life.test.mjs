@@ -219,3 +219,25 @@ test('on its way, the gecko goes edge to edge, never through the middle of a key
   assert.ok(!throughMiddle, 'no stop in the middle of b');
   assert.equal(pet.at, 'c');
 });
+
+test('the gecko is always against a floor, wall or ceiling, whatever happens around it', () => {
+  const inKey = v => ((v % PITCH) + PITCH) % PITCH;
+  const line = { floor: ['y', FLOOR], ceiling: ['y', 4], wallR: ['x', KEY - 56 - 4], wallL: ['x', 4] };
+  const all = Array.from({ length: 15 }, (_, i) => spot(`k${i}`, Math.floor(i / 5), i % 5));
+  for (let seed = 1; seed <= 5; seed++) {
+    const rand = seeded(seed * 31), happens = seeded(seed * 97), pet = createPet('gecko', rand);
+    const world = { keys: all.filter(() => happens() < 0.6), all };
+    let last = 'the start';
+    watch(pet, world, rand, 300e3, t => {
+      if (pet.at) {
+        const [axis, at] = line[pet.orient];
+        assert.ok(Math.abs(inKey(pet[axis]) - at) < 1, `seed ${seed}, ${t} ms, after ${last}: ${pet.orient} at ${axis} ${Math.round(inKey(pet[axis]))}`);
+      }
+      if (happens() > 0.01) return;
+      const k = all[Math.floor(happens() * 15)], what = happens();
+      if (what < 0.4) { last = 'a press'; press(pet, world, k.context); }
+      else if (what < 0.8) { last = 'a notice'; notice(pet, world, k.context, 'done'); }
+      else { last = 'a key change'; world.keys = world.keys.includes(k) ? world.keys.filter(o => o !== k) : [...world.keys, k]; }
+    });
+  }
+});

@@ -423,7 +423,7 @@ export function notice(pet, world, context, kind = 'look') {
   const look = kind === 'done'
     ? [{ type: 'face-toward', target: context }, { type: 'fx', name: 'sparkle', rise: true }, { type: 'hop' }, { type: 'pose', pose: 'happy', ms: 1300 }]
     : [{ type: 'face-toward', target: context }, { type: 'fx', name: kind === 'blocked' ? 'bang' : 'question', ms: 1600 }, { type: 'pose', pose: kind === 'blocked' ? 'alert' : 'sit', ms: 1600 }];
-  const moves = !way ? [] : way.length > 1 ? travel(pet, way, edgeX)
+  const moves = !way ? [] : way.length > 1 || pet.kind === 'gecko' ? travel(pet, way, edgeX) // the gecko comes down off its wall first
     : [{ type: 'move', to: { x: edgeX, y: floorY(last) }, gait: GAIT[pet.kind] === 'run' ? 'walk' : GAIT[pet.kind] ?? 'walk', key: last.context }];
   interrupt(pet, world, [...moves, ...look]);
   return pet;
