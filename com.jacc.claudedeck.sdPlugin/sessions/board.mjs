@@ -31,7 +31,8 @@ const RULE_MS = { press: 0, 'press-15': 15 * 60e3, 'press-1h': PRESSED_LIMIT };
 export const leaveRule = (src, leave = {}) => (leave[src] in RULE_MS || leave[src] === 'clear' ? leave[src]
   : src.endsWith(':chat') ? 'press' : 'press-1h');
 function stays(s, rule, now, pressed) {
-  if (rule === 'clear' || s.state === 'working' || s.state === 'blocked') return true;
+  // A woken turn shows on a key that is there, but does not bring one back: they come and go all day.
+  if (rule === 'clear' || (s.state === 'working' && !s.woken) || s.state === 'blocked') return true;
   // Not pressed since its last activity: it waits for a press (a safety net of QUIET_LIMIT aside).
   if (!pressed || pressed < s.updatedAt) return now - s.updatedAt <= QUIET_LIMIT;
   return now - pressed < RULE_MS[rule];
@@ -58,13 +59,16 @@ export const isHeadless = s => /^sdk-/.test(s.jump?.entrypoint ?? '');
 // A session whose own turn has ended still shows as working while work it started is running: its
 // subagents (listed on its record by the hook) or headless claude -p runs started from its own process
 // (found by process ancestry). Only the session that started them: another session in the same repo
-// is untouched.
-export function withBackground(sessions) {
+// is untouched. The same goes for a turn that background work woke, until WOKEN_LIMIT after its last sign of
+// life (an interrupted turn never reports its end).
+const WOKEN_LIMIT = 10 * 60e3; // as long as one command may run
+export function withBackground(sessions, now = Date.now()) {
   const busy = sessions.filter(s => isHeadless(s) && (s.state === 'working' || s.state === 'blocked'));
   return sessions.map(s => {
     if (isHeadless(s) || s.state === 'working' || s.state === 'blocked') return s;
     const kids = s.where === 'local' && s.pid ? busy.filter(k => k.pid !== s.pid && k.jump?.ancestors?.includes(s.pid)) : [];
-    return kids.length || s.agents?.length ? { ...s, state: 'working', background: true } : s;
+    if (kids.length || s.agents?.length) return { ...s, state: 'working', background: true };
+    return s.turn === 'auto' && now - (s.wokenAt ?? 0) < WOKEN_LIMIT ? { ...s, state: 'working', background: true, woken: true } : s;
   });
 }
 

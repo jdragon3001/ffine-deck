@@ -80,7 +80,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
     // Keys the dashboard made New keys start something; the rest show sessions.
     for (const key of all.filter(k => launcherOf(k.context))) faces.set(key.context, newFace(launcherOf(key.context), config.keyColor ?? null));
     const placed = all.filter(k => !launcherOf(k.context));
-    const shown = visible(withBackground(sessions), { now: now(), seen, ...config });
+    const shown = visible(withBackground(sessions, now()), { now: now(), seen, ...config });
     const result = layout(placed, shown, { slots, group: config.order === 'grouped' });
     for (const key of placed) {
       const list = result.assigned.get(key.context) ?? [];
@@ -202,7 +202,7 @@ export function claudeKeys(deck, { setupUrl = 'http://127.0.0.1:47821/', standIn
     }) };
   }
 
-  const onDeck = () => visible(withBackground(sessions), { now: now(), seen, ...config });
+  const onDeck = () => visible(withBackground(sessions, now()), { now: now(), seen, ...config });
   function act(session, hide) {
     if (hide) { hideSession(session.id); return refresh(); }
     press(session.id); paint(); jumpTo(session); onShow();

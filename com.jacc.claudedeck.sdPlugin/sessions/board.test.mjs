@@ -169,3 +169,16 @@ test('a chat still working after an hour with no update has settled: idle, and i
   const local = { id: 'l', tool: 'claude', where: 'local', device: 'mac', state: 'working', updatedAt: now - 48 * 3600e3 };
   assert.equal(visible([local], { now })[0].state, 'working'); // only polled chats: a terminal session reports its own end
 });
+
+test('a turn that background work woke shows as working while it runs, then the key is as it was', () => {
+  const auto = (id, state, wokenAgo) => s(id, state, 0.5, { where: 'local', tool: 'claude', turn: 'auto', wokenAt: now - wokenAgo });
+  const shown = r => withBackground([r], now)[0].state;
+  assert.equal(shown(auto('a', 'idle', 60e3)), 'working');
+  assert.equal(shown(auto('b', 'done', 60e3)), 'working');
+  assert.equal(shown(auto('c', 'blocked', 60e3)), 'blocked', 'waiting for the person beats it');
+  assert.equal(shown(auto('d', 'idle', 11 * 60e3)), 'idle', 'interrupted: it never says it ended');
+  assert.equal(shown({ ...auto('e', 'done', 60e3), turn: null }), 'done');
+  // a key that has already left does not come back for it
+  const left = { ...auto('f', 'done', 60e3), updatedAt: now - 3 * H };
+  assert.deepEqual(visible(withBackground([left], now), { now, seen: { f: now - 2 * H } }), []);
+});

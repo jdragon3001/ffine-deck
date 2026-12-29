@@ -64,3 +64,17 @@ test('subagents keep a list per session: started, stopped, and cleared when a tu
   apply(ev('Stop', { background_tasks: [{ id: 't9', type: 'shell', command: 'npm run dev' }] }));
   assert.deepEqual(r.agents, [], 'a turn ending with only shells running clears a stale subagent');
 });
+
+test('compacting a chat in the middle of a turn leaves its state and turn alone; any other start is idle', async () => {
+  const { step } = await import('./state.mjs');
+  const start = source => ({ hook_event_name: 'SessionStart', source });
+  assert.equal(step({ state: 'working', turn: 'user', agents: ['a1'] }, start('compact')), null);
+  assert.equal(step({}, start('compact')).state, 'idle');
+  assert.equal(step({ state: 'working', turn: 'user' }, start('resume')).state, 'idle');
+});
+
+test('when its last subagent stops, a woken turn that only their tool calls opened is closed', async () => {
+  const { step } = await import('./state.mjs');
+  assert.equal(step({ state: 'done', turn: 'auto', agents: ['a1'] }, { hook_event_name: 'SubagentStop', agent_id: 'a1' }).turn, null);
+  assert.equal(step({ state: 'working', turn: 'user', agents: ['a1'] }, { hook_event_name: 'SubagentStop', agent_id: 'a1' }).turn, 'user');
+});

@@ -23,8 +23,9 @@ export function nextState(input) {
 
 // Background work (a monitor or a finished shell) can wake a session for a turn the person did not
 // start: it arrives as a <task-notification>, with or without a UserPromptSubmit. Only turns the person
-// starts move the key to working and done; a woken turn leaves the key as it was, unless it stops to
-// ask them something (red), and an answer given there ends the turn as done.
+// starts move the state to working and done; a woken turn leaves it as it was, so its end is no news, unless
+// it stops to ask them something (red), and an answer given there ends the turn as done. While it runs its
+// turn is 'auto', which the board shows as working.
 const woken = input => input.hook_event_name === 'UserPromptSubmit' && /^\s*<task-notification>/.test(input.prompt ?? '');
 
 // From the session's last record and one hook event: { state, turn, touch } (touch: count it as
@@ -48,7 +49,9 @@ export function step(old, input) {
     const agents = agentsAfter(old, input);
     // The last one finishing is news: a finished session lights up as done now.
     const lastDone = event0 === 'SubagentStop' && !agents.length && (old.agents?.length ?? 0) > 0 && old.state === 'done';
-    return { state: old.state ?? 'idle', turn: old.turn ?? null, touch: lastDone, agents };
+    // The subagents' own tool calls can have opened a woken turn that no Stop will close.
+    const turn = event0 === 'SubagentStop' && !agents.length && old.turn === 'auto' ? null : old.turn ?? null;
+    return { state: old.state ?? 'idle', turn, touch: lastDone, agents };
   }
   const result = stepTurn(old, input);
   if (result && typeof result === 'object') result.agents = agentsAfter(old, input);
@@ -59,6 +62,8 @@ function stepTurn(old, input) {
   const next = nextState(input);
   if (next === null || next === 'gone') return next;
   const event = input.hook_event_name;
+  // Compacting a long chat starts it again under the same id, often in the middle of a turn: nothing changed.
+  if (event === 'SessionStart' && input.source === 'compact' && old.state) return null;
   if (event === 'SessionStart') return { state: next, turn: null, touch: true };
   if (event === 'UserPromptSubmit') {
     return woken(input) ? { state: old.state ?? 'idle', turn: 'auto', touch: false } : { state: next, turn: 'user', touch: true };

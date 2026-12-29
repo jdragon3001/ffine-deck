@@ -23,7 +23,7 @@ export const FIELDS = {
     v => v !== null && typeof v === 'object' && !Array.isArray(v)],
 };
 // Also allowed, not required: pid (the local process, so the deck can drop a session whose process died),
-// turn (local: "user" while a turn the person started runs, "auto" while background work woke it),
+// turn (local: "user" while a turn the person started runs, "auto" while background work woke it), wokenAt (local: the last sign of life of such a woken turn),
 // promptedAt (local: when the person last sent it a prompt).
 
 function isHttps(url) {
