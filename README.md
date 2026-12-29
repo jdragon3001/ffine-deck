@@ -21,7 +21,7 @@ Keep the fifine app open, because it runs the keys. To open it whenever your Mac
 
 If you use VS Code, reload its open windows once (Cmd+Shift+P, "Reload Window"), so a key can jump to the exact terminal.
 
-**To update,** paste the same line again. Your settings stay.
+**To update,** paste the same line again. Your settings and the keys you moved stay as they are.
 
 ### If something is off
 
@@ -36,7 +36,7 @@ Pets, colours, the light and more are on the setup page: <http://127.0.0.1:47821
 
 ### What it puts on your Mac
 
-It never asks for your password. It downloads this project to `~/.agent-deck`, links it into the fifine app, and fills the deck's empty keys. It adds status hooks to `~/.claude/settings.json` and `~/.codex/hooks.json` (your old files are kept beside them, ending in `.before-claude-deck`). It adds a small VS Code extension if you have VS Code, and a background service (`com.jacc.agentdeck`).
+It never asks for your password. It downloads this project to `~/.agent-deck`, links it into the fifine app, and fills the deck's empty keys. It adds status hooks to `~/.claude/settings.json` and `~/.codex/hooks.json`, and marks them as trusted in `~/.codex/config.toml`. Your old files are kept beside the new ones, ending in `.before-claude-deck` (`.before-agent-deck` for the deck's layout). It adds a small VS Code extension if you have VS Code, and a background service (`com.jacc.agentdeck`).
 
 ## The phone app, and where this stands
 

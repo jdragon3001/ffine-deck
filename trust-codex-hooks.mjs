@@ -1,24 +1,27 @@
 // Trusts the Claude Deck hook in Codex, so Codex runs it. Codex only runs a hook whose hash is saved
 // in ~/.codex/config.toml, and only Codex can compute that hash, so this asks Codex's own app-server
 // to list the hooks and to write the trust, the same two calls its /hooks screen makes.
+// Exits 3 when the hook is not trusted, so the installer can say what is left to do.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
-const CODEX = process.env.CODEX_BIN ?? '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+const CODEX = process.env.CODEX_BIN ?? ['/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
+  ...[...(process.env.PATH ?? '').split(':'), '/opt/homebrew/bin', '/usr/local/bin'].map(dir => path.join(dir, 'codex'))].find(f => fs.existsSync(f));
 const CONFIG = path.join(os.homedir(), '.codex', 'config.toml');
 const MARKER = 'codex-status/hook.mjs';
-const fallback = why => { console.log(`    Not trusted (${why}). In Codex open /hooks (app: Settings > Hooks) and trust the Claude Deck hook.`); process.exit(0); };
+const fallback = why => { console.log(`    Not trusted (${why}). In Codex open /hooks (app: Settings > Hooks) and trust the Claude Deck hook.`); process.exit(3); };
 
-if (!fs.existsSync(CODEX)) { console.log('    Codex app not found. If you use Codex, open /hooks in it and trust the Claude Deck hook.'); process.exit(0); }
+if (!CODEX || !fs.existsSync(CODEX)) { console.log('    Codex was not found on this Mac; skipped.'); process.exit(3); }
 const server = spawn(CODEX, ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
 server.on('error', () => fallback('Codex would not start'));
 const pending = new Map();
 let counter = 0;
 readline.createInterface({ input: server.stdout }).on('line', line => {
-  const m = JSON.parse(line);
+  let m;
+  try { m = JSON.parse(line); } catch { return; } // a log line, not an answer
   pending.get(m.id)?.(m);
 });
 const call = (method, params) => new Promise((resolve, reject) => {

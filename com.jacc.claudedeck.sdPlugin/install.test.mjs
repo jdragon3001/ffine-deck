@@ -39,7 +39,7 @@ const stubs = fs.mkdtempSync(path.join(os.tmpdir(), 'stubs-'));
 // The real ones would quit and reopen the person's own fifine app, and start a real background service. `launchctl print` fails: no old service is left.
 for (const tool of ['osascript', 'open', 'launchctl', 'ioreg']) fs.writeFileSync(path.join(stubs, tool), `#!/bin/sh\necho "${tool} $@" >> "${stubs}/calls"\n[ "$1" != print ]\n`, { mode: 0o755 });
 // The setup page of the deck that has come up; every other address is the real curl's.
-fs.writeFileSync(path.join(stubs, 'curl'), `#!/bin/sh\ncase "$*" in *127.0.0.1:47821*) echo '{"real":true}';; *) exec /usr/bin/curl "$@";; esac\n`, { mode: 0o755 });
+fs.writeFileSync(path.join(stubs, 'curl'), `#!/bin/sh\ncase "$NPM $*" in *127.0.0.1:47821*) echo "{\\"real\\":\${REAL:-true}}";; down*registry*) exit 22;; damaged*registry*) echo junk > "$6";; *) exec /usr/bin/curl "$@";; esac\n`, { mode: 0o755 });
 const env = (h, extra) => ({ HOME: h, TMPDIR: os.tmpdir(), FIFINE_APP: APP, CODE: '/none', DECK_WAIT: '1', PATH: `${stubs}:/usr/bin:/bin:/usr/sbin:/sbin`, ...extra });
 const install = (h = home, extra = {}) => spawnSync('/bin/bash', [INSTALL], { env: env(h, extra), encoding: 'utf8' });
 const read = f => fs.readFileSync(path.join(home, f), 'utf8');
@@ -125,8 +125,8 @@ test('a hook left by an older copy is pointed at this one, and the first backup 
 
 // get.sh as people paste it: read from a pipe. The download is this folder, packed the way GitHub packs it.
 const archive = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'archive-')), 'project.tgz');
-spawnSync('tar', ['-czf', archive, '-s', ',^\\.,ffine-deck-main,', '--exclude', './.git', '--exclude', './phone/node_modules', '--exclude', './phone/ios', '--exclude', './phone/android', '.'], { cwd: REPO });
-const get = (h, source = archive) => spawnSync('/bin/bash', { input: fs.readFileSync(path.join(REPO, 'get.sh')), env: env(h, { AGENT_DECK_SOURCE: `file://${source}` }), encoding: 'utf8' });
+spawnSync('tar', ['-czf', archive, '-s', ',^\\.,ffine-deck-main,', '--exclude', './.git', '--exclude', 'node_modules', '--exclude', './phone/ios', '--exclude', './phone/android', '.'], { cwd: REPO });
+const get = (h, source = archive, extra = {}) => spawnSync('/bin/bash', { input: fs.readFileSync(path.join(REPO, 'get.sh')), env: env(h, { AGENT_DECK_SOURCE: `file://${source}`, ...extra }), encoding: 'utf8' });
 
 test('the pasted line downloads the project to ~/.agent-deck and installs from there; again, it updates', () => {
   const h = mac();
@@ -151,6 +151,80 @@ test('a failed download leaves the working copy, and a folder of the person\'s o
   assert.match(get(h, '/none.tgz').stderr, /download did not work/);
   assert.equal(fs.readFileSync(path.join(mine, 'notes'), 'utf8'), 'mine');
   assert.deepEqual(fs.readdirSync(h).filter(f => f.startsWith('.agent-deck')), ['.agent-deck']);
+});
+
+test('an update keeps the keys the person moved, changed or emptied', () => {
+  const h = mac(), file = path.join(h, STREAMDOCK, 'profiles/pC25A.sdProfile/manifest.json');
+  assert.equal(install(h).status, 0);
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+  m.Actions['2,1'] = m.Actions['4,0'];
+  m.Actions['4,0'] = { UUID: 'com.jacc.claudedeck.setup' };
+  delete m.Actions['0,0'];
+  fs.writeFileSync(file, JSON.stringify(m));
+  assert.equal(install(h).status, 0);
+  assert.deepEqual(layout(h, 'C25A'), m.Actions);
+});
+
+test('the dependency is only used undamaged, and an update whose download fails still has it', () => {
+  const h = mac(), ws = path.join(h, '.agent-deck/com.jacc.claudedeck.sdPlugin/node_modules/ws/package.json');
+  for (const NPM of ['down', 'damaged']) {
+    const r = get(h, archive, { NPM });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, NPM === 'down' ? /download did not work/ : /arrived damaged/);
+    assert.ok(!fs.existsSync(ws));
+    untouched(h);
+  }
+  assert.equal(get(h).status, 0); // the real download, checked against the lock file
+  assert.equal(get(h, archive, { NPM: 'down' }).status, 0);
+  assert.ok(fs.existsSync(ws));
+});
+
+test('a deck that reports no serial number is found on USB, wherever it stands in the list', () => {
+  const h = mac(['']), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-'));
+  fs.writeFileSync(path.join(bin, 'ioreg'), '#!/bin/sh\necho \'"idVendor" = 12610\'\nyes padding | head -200000\n', { mode: 0o755 });
+  const r = install(h, { PATH: `${bin}:${env(h).PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(Object.keys(layout(h, '')).length, 15);
+});
+
+test('a settings file only its owner may read stays that way', () => {
+  const h = mac(), file = path.join(h, '.claude/settings.json');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, '{}', { mode: 0o600 });
+  assert.equal(install(h).status, 0);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('trouble with Codex or the background service does not stop the keys, and it says what is left to do', () => {
+  const h = mac(), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'trouble-'));
+  fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\necho not json\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'launchctl'), '#!/bin/sh\nexit 5\n', { mode: 0o755 });
+  const r = install(h, { CODEX_BIN: path.join(bin, 'codex'), PATH: `${bin}:${env(h).PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /It did not start/);
+  assert.match(r.stdout, /open \/hooks in it once/);
+  assert.equal(Object.keys(layout(h, 'C25A')).length, 15);
+});
+
+test('when the keys cannot be laid out the fifine app is opened again, and when they do not come up it does not say Done', () => {
+  const h = mac(), dir = path.join(h, STREAMDOCK, 'profiles/pC25A.sdProfile'), calls = path.join(stubs, 'calls');
+  fs.chmodSync(dir, 0o500);
+  fs.writeFileSync(calls, '');
+  const r = install(h);
+  fs.chmodSync(dir, 0o700);
+  assert.match(r.stderr, /could not be laid out/);
+  const log = fs.readFileSync(calls, 'utf8');
+  assert.ok(log.indexOf('open -a') > log.indexOf('quit app'), log);
+  const again = install(h, { REAL: 'false', DECK_CHECK: '1' });
+  assert.match(again.stdout, /has not come up yet/);
+  assert.doesNotMatch(again.stdout, /Done\./);
+});
+
+test('a plugin folder copied in by hand is set aside for the link', () => {
+  const h = mac(), at = path.join(h, STREAMDOCK, 'plugins/com.jacc.claudedeck.sdPlugin');
+  fs.mkdirSync(at);
+  assert.equal(install(h).status, 0);
+  assert.equal(fs.readlinkSync(at), path.join(REPO, 'com.jacc.claudedeck.sdPlugin'));
 });
 
 // A bad existing file must stop the whole install before anything is written: no half-installed tools.

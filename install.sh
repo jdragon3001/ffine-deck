@@ -35,7 +35,7 @@ if ! ready; then
   until ready; do
     if [ "$SECONDS" -ge "$WAIT" ]; then
       # A deck that reports no serial number still shows on USB (12610 is the maker's id): go on, and let the check at the end tell.
-      [ -d "$DECK_PLUGINS" ] && ioreg -p IOUSB -l -w0 | grep -q '"idVendor" = 12610' && break
+      [ -d "$DECK_PLUGINS" ] && ioreg -p IOUSB -l -w0 | grep '"idVendor" = 12610' >/dev/null && break
       stop "the fifine app has not seen your deck. Check that it is plugged in straight into the Mac and shows up in the fifine Control Deck window, then $AGAIN."
     fi
     sleep 1
@@ -44,7 +44,7 @@ fi
 echo "    Found it."
 
 echo "2/6 Getting the plugin's one dependency"
-if [ ! -f "$PLUGIN/node_modules/ws/package.json" ]; then
+if ! "$NODE" -e 'const at = f => JSON.parse(fs.readFileSync(`${process.argv[1]}/${f}`)); process.exit(at("node_modules/ws/package.json").version === at("package-lock.json").packages["node_modules/ws"].version ? 0 : 1)' "$PLUGIN" 2>/dev/null; then
   # Without npm, which people may not have: the same file npm would fetch, checked against the lock file.
   read -r url sum < <("$NODE" -p 'const w = JSON.parse(fs.readFileSync(process.argv[1])).packages["node_modules/ws"]; w.resolved + " " + w.integrity.replace("sha512-", "")' "$PLUGIN/package-lock.json")
   mkdir -p "$PLUGIN/node_modules"
@@ -57,17 +57,23 @@ fi
 
 echo "3/6 Connecting Claude Code and Codex"
 "$NODE" "$ROOT/add-hooks.mjs" "$PLUGIN/claude-status/hook.mjs" "$PLUGIN/codex-status/hook.mjs" || stop "a settings file could not be read (see above). Fix or move it, then $AGAIN."
-"$NODE" "$ROOT/trust-codex-hooks.mjs"
+codex=yes
+"$NODE" "$ROOT/trust-codex-hooks.mjs" || codex=no
 
 echo "4/6 Laying out the deck's keys (the fifine app closes and opens again; if macOS asks to allow this, click Allow)"
-ln -sfn "$PLUGIN" "$DECK_PLUGINS/com.jacc.claudedeck.sdPlugin"
+LINK="$DECK_PLUGINS/com.jacc.claudedeck.sdPlugin"
+# A copy put there by hand would swallow the link: set it aside.
+if [ -d "$LINK" ] && [ ! -L "$LINK" ]; then mv "$LINK" "$DECK_PLUGINS/../com.jacc.claudedeck.old-$(date +%s)"; fi
+ln -sfn "$PLUGIN" "$LINK"
 # The app writes its layouts when it closes, so it has to be gone before they change.
 running() { pgrep -f "$APP/Contents/MacOS/" >/dev/null 2>&1; }
 osascript -e 'quit app "fifine Control Deck"' >/dev/null 2>&1 || true
 for _ in $(seq 20); do running || break; sleep 0.5; done
 if running; then pkill -f "$APP/Contents/MacOS/" || true; sleep 2; fi
-"$NODE" "$ROOT/fill-deck.mjs"
-open -a "$APP" 2>/dev/null || true
+laid=yes
+"$NODE" "$ROOT/fill-deck.mjs" || laid=no
+open -a "$APP" 2>/dev/null || true # whatever happened: without the app every key is dead
+[ "$laid" = yes ] || stop "the deck's keys could not be laid out (see above). To retry, $AGAIN."
 
 echo "5/6 Installing the VS Code companion extension"
 if [ -x "$CODE" ]; then
@@ -101,7 +107,7 @@ PLIST
 launchctl bootout "gui/$(id -u)/com.jacc.agentdeck" 2>/dev/null || true
 # bootout returns before the old service has gone, and starting the new one until then fails with error 5.
 for _ in $(seq 50); do launchctl print "gui/$(id -u)/com.jacc.agentdeck" >/dev/null 2>&1 || break; sleep 0.2; done
-launchctl bootstrap "gui/$(id -u)" "$AGENT"
+launchctl bootstrap "gui/$(id -u)" "$AGENT" || echo "    It did not start, so a phone cannot be the deck yet. The keys work without it; $AGAIN to retry."
 
 # The setup page knows whether the deck's keys have really come up.
 echo "    Checking the deck"
@@ -121,3 +127,4 @@ Next:
   - Start a new Claude Code or Codex session. It shows up on a key; press the key to jump to it.
   - Keep the fifine app open, because it runs the keys. To open it whenever your Mac starts: in the fifine app, Settings > General > Power On.
 NEXT
+if [ "$codex" = no ]; then echo "  - If you use Codex: open /hooks in it once and trust the Claude Deck hook. Until then its sessions get no key."; fi

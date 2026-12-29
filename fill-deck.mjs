@@ -35,28 +35,24 @@ const isD6 = ({ m }) => String(m.DeviceUUID ?? '').startsWith('D6');
 let changed = 0;
 for (const { dir, file, m } of profiles.filter(isD6)) {
   const actions = m.Actions ?? {};
+  // Laid out before: from then on the layout is the person's own.
+  if (Object.values(actions).some(a => OURS.test(a?.UUID))) continue;
   let added = 0;
   for (let row = 0; row < ROWS; row++) {
     for (let col = 0; col < COLUMNS; col++) {
       const at = `${col},${row}`;
-      if (actions[at] && !OURS.test(actions[at].UUID)) continue;
+      if (actions[at]) continue;
       const [uuid, name, image] = at === NEW_AT
         ? ['com.jacc.claudedeck.new', 'New key', 'images/new']
         : ['com.jacc.claudedeck.session', 'Session key', 'images/session'];
-      if (actions[at]?.UUID === uuid) {
-        const states = actions[at].States?.length ? actions[at].States : [{ Image: image }];
-        if (states.every(st => st.TitleAlignment === TITLE.TitleAlignment && st.FontSize === TITLE.FontSize)) continue;
-        actions[at] = { ...actions[at], States: states.map(st => ({ ...st, ...TITLE })) };
-        added++;
-        continue;
-      }
       actions[at] = action(uuid, name, image);
       added++;
     }
   }
   if (!added) continue;
   if (!fs.existsSync(`${file}.before-agent-deck`)) fs.copyFileSync(file, `${file}.before-agent-deck`);
-  fs.writeFileSync(file, JSON.stringify({ ...m, Actions: actions }, null, 4) + '\n');
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...m, Actions: actions }, null, 4) + '\n');
+  fs.renameSync(`${file}.tmp`, file); // atomic, so a crash never leaves half a layout
   changed++;
   process.stdout.write(`    ${m.Name ?? dir}: laid out ${added} keys\n`);
 }

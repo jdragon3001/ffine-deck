@@ -21,6 +21,9 @@ main() {
   fi
   rm "$fresh/project.tgz"
   touch "$fresh/.downloaded"
+  # The dependency the working copy already has, so an update still runs if its download fails.
+  local ws="com.jacc.claudedeck.sdPlugin/node_modules/ws"
+  if [ -d "$dest/$ws" ]; then mkdir -p "$fresh/${ws%/ws}" && cp -R "$dest/$ws" "$fresh/$ws"; fi
   rm -rf "$dest"
   mv "$fresh" "$dest"
   bash "$dest/install.sh" </dev/null
