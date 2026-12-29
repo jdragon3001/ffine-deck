@@ -4,7 +4,7 @@ Every Claude Code, Codex and chat session on its own key of a fifine Control Dec
 
 ## Set it up
 
-You need a Mac, a fifine Control Deck (AmpliGame D6), and Claude Code or Codex.
+You need a Mac with macOS 10.15 or newer, a fifine Control Deck (AmpliGame D6), and Claude Code or Codex. VS Code is optional: with it, a key can jump to the exact terminal.
 
 1. **Plug the deck into your Mac.**
 2. **Install fifine's app.** On [fifine's download page](https://fifinemicrophone.com/pages/download-fifine-d6-software), choose the Mac download and open the file it gives you.
