@@ -55,6 +55,8 @@ cat > "$AGENT" <<PLIST
 </dict></plist>
 PLIST
 launchctl bootout "gui/$(id -u)/com.jacc.agentdeck" 2>/dev/null || true
+# bootout returns before the old service has gone, and starting the new one until then fails with error 5.
+for _ in $(seq 50); do launchctl print "gui/$(id -u)/com.jacc.agentdeck" >/dev/null 2>&1 || break; sleep 0.2; done
 launchctl bootstrap "gui/$(id -u)" "$AGENT"
 
 echo "Done. Your deck's keys now show your Claude Code and Codex sessions."
