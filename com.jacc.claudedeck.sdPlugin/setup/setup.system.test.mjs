@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startDeck, record } from '../deck/fake-deck.mjs';
 
@@ -129,11 +129,13 @@ test('a bad change is refused with 400 and writes nothing', () =>
     assert.ok(!fs.existsSync(path.join(deck.deckDir, 'config.json')));
   }));
 
-test('the inspector\'s own link reaches this plugin\'s setup page on the fixed port', () =>
+const inspectorLink = fs.readFileSync(path.join(ROOT, 'inspector', 'index.html'), 'utf8').match(/href="(http:\/\/127\.0\.0\.1:\d+\/)"/)[1];
+const holder = () => spawnSync('lsof', ['-nP', `-iTCP:${new URL(inspectorLink).port}`, '-sTCP:LISTEN', '-Fp'], { encoding: 'utf8' }).stdout.split('\n')[0];
+// The port is fixed, so while this Mac's own deck runs, the plugin under test cannot have it.
+test('the inspector\'s own link reaches this plugin\'s setup page on the fixed port', { skip: holder() && 'another program, such as a real deck, holds the port' }, () =>
   withDeck({ autoKeys: 1, defaultPort: true }, async deck => {
-    const href = fs.readFileSync(path.join(ROOT, 'inspector', 'index.html'), 'utf8').match(/href="(http:\/\/127\.0\.0\.1:\d+\/)"/)[1];
-    const owner = execFileSync('lsof', ['-nP', `-iTCP:${new URL(href).port}`, '-sTCP:LISTEN', '-Fp'], { encoding: 'utf8' });
-    assert.equal(owner.split('\n')[0], `p${deck.pid}`, 'the plugin under test holds the inspector\'s port (is another deck running?)');
+    const href = inspectorLink;
+    assert.equal(holder(), `p${deck.pid}`, 'the plugin under test holds the inspector\'s port');
     const res = await fetch(href);
     assert.equal(res.status, 200);
     assert.match(await res.text(), /Deck setup/);

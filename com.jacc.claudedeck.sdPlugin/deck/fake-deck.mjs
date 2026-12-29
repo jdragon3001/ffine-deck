@@ -83,7 +83,7 @@ export async function startDeck({ sessions = [], config, seen, autoKeys = 5, key
     stop() { child.kill(); wss.close(); fs.rmSync(home, { recursive: true, force: true }); },
   };
   const painted = layout.filter(k => actionOf.get(k.context) === SESSION).length;
-  await deck.until(() => images.size >= painted, 'the first paint');
+  try { await deck.until(() => images.size >= painted, 'the first paint'); } catch (e) { deck.stop(); throw e; } // a plugin left running keeps the test run from ending
   return deck;
 }
 

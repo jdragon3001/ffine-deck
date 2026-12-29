@@ -54,7 +54,9 @@ test('the logo fills the middle, with a clear gap above the label', () => {
   }
 });
 
-test('the cloud marker sits in the top-left corner only on a cloud session', () => {
-  assert.ok(ink(nick, [14, 12, 42, 32]), 'cloud drawn');
-  assert.equal(ink(repo, [14, 12, 42, 32]), null, 'a local session has no cloud');
+test('the top-left badge is a cloud on a cloud session and a terminal prompt on a local one', () => {
+  const cloudTop = [24, 14, 32, 22]; // inside the cloud, and above the prompt's underscore
+  assert.ok(ink(nick, cloudTop), 'cloud drawn');
+  assert.ok(ink(repo, [14, 12, 42, 32]), 'prompt drawn');
+  assert.equal(ink(repo, cloudTop), null, 'a local session has no cloud');
 });
